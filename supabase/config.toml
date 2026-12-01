@@ -1,0 +1,30 @@
+# Trechos relevantes de configuração local do Supabase CLI (supabase start).
+project_id = "pacerest"
+
+[auth]
+site_url = "http://localhost:5173"
+additional_redirect_urls = ["http://localhost:5173/auth/callback"]
+# Access token curto; o refresh token (com rotação) mantém o usuário logado por cookie.
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+refresh_token_reuse_interval = 10
+
+[auth.email]
+enable_signup = true
+otp_length = 6
+otp_expiry = 900
+max_frequency = "60s"
+
+[auth.email.template.magic_link]
+subject = "Seu código de acesso PaceRest"
+content_path = "./supabase/templates/magic_link.html"
+
+[auth.sms]
+# WhatsApp via Twilio: habilite e configure as credenciais no painel (Auth > Providers > Phone)
+enable_signup = false
+
+[functions.garmin-webhook]
+verify_jwt = false
+
+[functions.garmin-auth]
+verify_jwt = false
