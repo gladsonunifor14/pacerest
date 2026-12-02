@@ -7,7 +7,7 @@
 //   {action:'cron'} + header x-cron-secret  sincronização diária de todas as conexões (pg_cron)
 // Deploy com verify_jwt=false: a autenticação é feita aqui (JWT do usuário ou segredo do cron).
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.120.0';
-import { DailyAccumulator, dateWindows, mapPersonalActivity, parseJsonBody, parseTokenResponse } from '../_shared/garmin-personal-map.ts';
+import { DailyAccumulator, dateWindows, extractDetailTrainingLoad, groupForUpsert, mapPersonalActivity, parseJsonBody, parseTokenResponse } from '../_shared/garmin-personal-map.ts';
 import type { MappedActivity } from '../_shared/garmin-types.ts';
 
 const API = 'https://personal.connectapi.garmin.com';
@@ -65,10 +65,17 @@ async function garminGet(token: string, path: string, query: Record<string, stri
   throw new GarminError('rate_limited', `${path} retries`);
 }
 
-interface SyncSummary { activities: number; days: number; removedDuplicates: number; from: string; to: string }
+interface SyncSummary {
+  activities: number; days: number; removedDuplicates: number; from: string; to: string;
+  detailsFetched: number; loadsFound: number; detailsPending: number;
+}
+
+// Tempo máximo gasto buscando detalhes por execução (o limite da Edge Function é 150 s).
+const DETAILS_BUDGET_MS = 60_000;
 
 async function syncUser(db: SupabaseClient, userId: string, apiKey: string, from: string, to: string): Promise<SyncSummary> {
   const token = await getToken(apiKey);
+  const deadline = Date.now() + 30_000 + DETAILS_BUDGET_MS; // ~30 s para lista + métricas, depois os detalhes
 
   // ── Atividades (paginadas, 100 por página)
   const activities: MappedActivity[] = [];
@@ -99,10 +106,13 @@ async function syncUser(db: SupabaseClient, userId: string, apiKey: string, from
 
   // ── Gravação
   if (activities.length) {
+    // campos nulos da lista (carga, VO2) não podem apagar o que o detalhe já gravou
     const rows = activities.map((a) => ({ ...a, user_id: userId, source: 'garmin_api' }));
-    for (let i = 0; i < rows.length; i += 500) {
-      const { error } = await db.from('activities').upsert(rows.slice(i, i + 500), { onConflict: 'user_id,external_id' });
-      if (error) throw new Error(`upsert activities: ${error.code}`);
+    for (const group of groupForUpsert(rows, ['training_load', 'vo2max'])) {
+      for (let i = 0; i < group.length; i += 500) {
+        const { error } = await db.from('activities').upsert(group.slice(i, i + 500), { onConflict: 'user_id,external_id' });
+        if (error) throw new Error(`upsert activities: ${error.code}`);
+      }
     }
   }
   if (daily.length) {
@@ -121,7 +131,34 @@ async function syncUser(db: SupabaseClient, userId: string, apiKey: string, from
     }
   }
   const { data: removed } = await db.rpc('garmin_dedupe_activities', { p_user: userId });
-  return { activities: activities.length, days: daily.length, removedDuplicates: Number(removed ?? 0), from, to };
+  const details = await fetchTrainingLoads(db, userId, token, deadline);
+  return { activities: activities.length, days: daily.length, removedDuplicates: Number(removed ?? 0), from, to, ...details };
+}
+
+/**
+ * Carga de treino oficial: só existe no detalhe da atividade (summaryDTO.activityTrainingLoad).
+ * Busca as atividades ainda não consultadas, das mais recentes para as mais antigas, até o prazo;
+ * o restante continua na próxima sincronização (diária ou manual).
+ */
+async function fetchTrainingLoads(db: SupabaseClient, userId: string, token: string, deadline: number) {
+  const { data: pending, error } = await db.from('activities').select('id, external_id')
+    .eq('user_id', userId).eq('source', 'garmin_api').is('garmin_detail_at', null)
+    .order('start_time', { ascending: false }).limit(500);
+  if (error) throw new Error(`select pending details: ${error.code}`);
+  let detailsFetched = 0, loadsFound = 0;
+  for (const p of pending ?? []) {
+    if (Date.now() > deadline) break;
+    const gid = String(p.external_id).replace(/^garmin-/, '');
+    if (!/^\d+$/.test(gid)) continue;
+    const load = extractDetailTrainingLoad(await garminGet(token, `/activity-service/activity/${gid}`));
+    const upd: Record<string, unknown> = { garmin_detail_at: new Date().toISOString() };
+    if (load != null) { upd.training_load = load; loadsFound++; }
+    const { error: updErr } = await db.from('activities').update(upd).eq('id', p.id);
+    if (updErr) throw new Error(`update detail: ${updErr.code}`);
+    detailsFetched++;
+    await sleep(100);
+  }
+  return { detailsFetched, loadsFound, detailsPending: (pending?.length ?? 0) - detailsFetched };
 }
 
 async function runSync(db: SupabaseClient, userId: string, full: boolean) {

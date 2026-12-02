@@ -82,3 +82,28 @@ describe('Garmin Personal API — token e corpo das respostas', () => {
     expect(parseJsonBody('<html>')).toBeUndefined();
   });
 });
+
+import { extractDetailTrainingLoad, groupForUpsert } from '../../../supabase/functions/_shared/garmin-personal-map.ts';
+
+describe('Garmin Personal API — carga de treino oficial (detalhe da atividade)', () => {
+  it('lê summaryDTO.activityTrainingLoad (ActivitySummaryDTO)', () => {
+    expect(extractDetailTrainingLoad({ activityId: 1, summaryDTO: { activityTrainingLoad: 142.66, aerobicTrainingEffect: 3.4 } })).toBe(142.7);
+  });
+  it('sem carga, fora da faixa ou resposta vazia -> null', () => {
+    expect(extractDetailTrainingLoad({ summaryDTO: {} })).toBeNull();
+    expect(extractDetailTrainingLoad({ summaryDTO: { activityTrainingLoad: -1 } })).toBeNull();
+    expect(extractDetailTrainingLoad(null)).toBeNull();
+    expect(extractDetailTrainingLoad({ activityTrainingLoad: 50 })).toBeNull(); // precisa estar em summaryDTO
+  });
+  it('upsert não leva campos nulos (não apaga a carga já gravada)', () => {
+    const groups = groupForUpsert([
+      { external_id: 'a', training_load: null, vo2max: null, avg_hr: 150 },
+      { external_id: 'b', training_load: 80, vo2max: null, avg_hr: 140 },
+      { external_id: 'c', training_load: null, vo2max: null, avg_hr: 145 },
+    ], ['training_load', 'vo2max']);
+    expect(groups).toHaveLength(2);
+    expect(groups[0]).toEqual([{ external_id: 'a', avg_hr: 150 }, { external_id: 'c', avg_hr: 145 }]);
+    expect(groups[1]).toEqual([{ external_id: 'b', training_load: 80, avg_hr: 140 }]);
+    for (const g of groups) expect(new Set(g.map((r) => Object.keys(r).sort().join())).size).toBe(1);
+  });
+});

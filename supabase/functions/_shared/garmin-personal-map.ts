@@ -69,6 +69,32 @@ export function mapPersonalActivity(a: Obj): MappedActivity | null {
   };
 }
 
+/**
+ * GET /activity-service/activity/{activityId} -> ActivitySummaryDTO.
+ * A carga de treino oficial fica em summaryDTO.activityTrainingLoad (a lista de atividades não a traz).
+ */
+export function extractDetailTrainingLoad(detail: unknown): number | null {
+  if (!isObj(detail) || !isObj(detail.summaryDTO)) return null;
+  const v = within(num(detail.summaryDTO.activityTrainingLoad), 0, 5000);
+  return v == null ? null : Math.round(v * 10) / 10;
+}
+
+/**
+ * Agrupa linhas para upsert de modo que campos nulos NÃO sobrescrevam valores já gravados
+ * (ex.: a carga oficial obtida pelo detalhe). Num upsert do PostgREST, as colunas atualizadas são
+ * as chaves do lote; por isso cada lote tem um conjunto uniforme de chaves sem os campos nulos.
+ */
+export function groupForUpsert<T extends Record<string, unknown>>(rows: T[], omitWhenNull: string[]): Record<string, unknown>[][] {
+  const groups = new Map<string, Record<string, unknown>[]>();
+  for (const r of rows) {
+    const row: Record<string, unknown> = { ...r };
+    for (const k of omitWhenNull) if (row[k] == null) delete row[k];
+    const sig = Object.keys(row).sort().join(',');
+    groups.set(sig, [...(groups.get(sig) ?? []), row]);
+  }
+  return [...groups.values()];
+}
+
 /** Acumula métricas por dia sem sobrescrever valores já definidos por fonte mais específica. */
 export class DailyAccumulator {
   private byDay = new Map<string, MappedDaily>();

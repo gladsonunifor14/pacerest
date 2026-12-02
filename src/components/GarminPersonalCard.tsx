@@ -50,7 +50,7 @@ export default function GarminPersonalCard({ demo }: { demo: boolean }) {
     try {
       const r = await garminSync();
       await Promise.all([refresh(), reload()]);
-      setMsg({ ok: true, text: `Sincronizado: ${r.summary?.activities ?? 0} atividades e ${r.summary?.days ?? 0} dias atualizados.` });
+      setMsg({ ok: true, text: `Sincronizado: ${r.summary?.activities ?? 0} atividades e ${r.summary?.days ?? 0} dias atualizados${r.summary?.loadsFound ? `; carga oficial de ${r.summary.loadsFound} atividades` : ''}.` });
     } catch (err) {
       await refresh().catch(() => {});
       setMsg({ ok: false, text: garminErrorMessage((err as Error).message) });
@@ -83,6 +83,9 @@ export default function GarminPersonalCard({ demo }: { demo: boolean }) {
         <>
           <div className="row"><span className="k">Última sincronização</span><span className="v">{c.last_sync_at ? fmtDateTime(c.last_sync_at) : '—'}</span></div>
           {c.last_sync_summary && <div className="row"><span className="k">Recebido</span><span className="v">{c.last_sync_summary.activities} atividades · {c.last_sync_summary.days} dias</span></div>}
+          {c.last_sync_summary?.detailsPending != null && c.last_sync_summary.detailsPending > 0 && (
+            <p className="tiny" style={{ marginTop: 6 }}>Carga de treino oficial: faltam {c.last_sync_summary.detailsPending} atividades antigas, buscadas aos poucos nas próximas sincronizações.</p>
+          )}
           {c.key_expires_on && (
             <div className="row"><span className="k">Chave expira em</span>
               <span className="v">{fmtDate(c.key_expires_on)}{daysToExpiry != null && daysToExpiry <= 14 && <> <Pill level={daysToExpiry <= 0 ? 'alert' : 'warn'}>{daysToExpiry <= 0 ? 'expirada' : `${daysToExpiry} dias`}</Pill></>}</span>
@@ -113,7 +116,7 @@ export default function GarminPersonalCard({ demo }: { demo: boolean }) {
             </select>
           </div>
           <button className="btn block" disabled={busy !== null || key.trim().length < 16}>
-            {busy === 'connect' ? 'Conectando e importando 1 ano… (até 1 min)' : 'Conectar Garmin'}
+            {busy === 'connect' ? 'Conectando e importando 1 ano… (até 2 min)' : 'Conectar Garmin'}
           </button>
         </form>
       )}

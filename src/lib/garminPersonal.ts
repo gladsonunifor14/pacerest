@@ -5,7 +5,10 @@ export interface GarminPersonalConnection {
   status: 'connected' | 'error' | 'expired';
   key_expires_on: string | null;
   last_sync_at: string | null;
-  last_sync_summary: { activities: number; days: number; removedDuplicates: number; from: string; to: string } | null;
+  last_sync_summary: {
+    activities: number; days: number; removedDuplicates: number; from: string; to: string;
+    detailsFetched?: number; loadsFound?: number; detailsPending?: number;
+  } | null;
   last_error: string | null;
 }
 export interface GarminPersonalStatus { eligible: boolean; connection?: GarminPersonalConnection | null }
