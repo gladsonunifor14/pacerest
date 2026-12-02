@@ -80,6 +80,28 @@ export function extractDetailTrainingLoad(detail: unknown): number | null {
 }
 
 /**
+ * Diagnóstico de formato: devolve só NOMES de campos (nunca valores) do detalhe da atividade,
+ * incluindo os caminhos de qualquer campo cujo nome contenha "load", para localizar a carga de treino.
+ */
+export function describeDetailShape(detail: unknown): { top: string[]; summary: string[]; loadPaths: string[] } {
+  const top = isObj(detail) ? Object.keys(detail).slice(0, 60) : [Array.isArray(detail) ? 'array' : typeof detail];
+  const summary = isObj(detail) && isObj(detail.summaryDTO) ? Object.keys(detail.summaryDTO).slice(0, 120) : [];
+  const loadPaths: string[] = [];
+  const walk = (x: unknown, path: string, depth: number) => {
+    if (depth > 4 || loadPaths.length >= 20) return;
+    if (Array.isArray(x)) { if (x.length) walk(x[0], `${path}[0]`, depth + 1); return; }
+    if (!isObj(x)) return;
+    for (const [k, v] of Object.entries(x)) {
+      const p = path ? `${path}.${k}` : k;
+      if (/load/i.test(k)) loadPaths.push(`${p}:${v === null ? 'null' : typeof v}`);
+      walk(v, p, depth + 1);
+    }
+  };
+  walk(detail, '', 0);
+  return { top, summary, loadPaths };
+}
+
+/**
  * Agrupa linhas para upsert de modo que campos nulos NÃO sobrescrevam valores já gravados
  * (ex.: a carga oficial obtida pelo detalhe). Num upsert do PostgREST, as colunas atualizadas são
  * as chaves do lote; por isso cada lote tem um conjunto uniforme de chaves sem os campos nulos.

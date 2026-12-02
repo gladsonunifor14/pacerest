@@ -7,7 +7,7 @@
 //   {action:'cron'} + header x-cron-secret  sincronização diária de todas as conexões (pg_cron)
 // Deploy com verify_jwt=false: a autenticação é feita aqui (JWT do usuário ou segredo do cron).
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.120.0';
-import { DailyAccumulator, dateWindows, extractDetailTrainingLoad, groupForUpsert, mapPersonalActivity, parseJsonBody, parseTokenResponse } from '../_shared/garmin-personal-map.ts';
+import { DailyAccumulator, dateWindows, describeDetailShape, extractDetailTrainingLoad, groupForUpsert, mapPersonalActivity, parseJsonBody, parseTokenResponse } from '../_shared/garmin-personal-map.ts';
 import type { MappedActivity } from '../_shared/garmin-types.ts';
 
 const API = 'https://personal.connectapi.garmin.com';
@@ -49,10 +49,10 @@ async function getToken(apiKey: string): Promise<string> {
   return token;
 }
 
-async function garminGet(token: string, path: string, query: Record<string, string | number> = {}): Promise<unknown> {
+async function garminGet(token: string, path: string, query: Record<string, string | number> = {}, maxAttempts = 3): Promise<unknown> {
   const url = new URL(API + path);
   for (const [k, v] of Object.entries(query)) url.searchParams.set(k, String(v));
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const res = await fetch(url, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
     if (res.status === 204 || res.status === 404) return null; // sem dados no período
     if (res.status === 429 || res.status >= 500) { await sleep(1500 * (attempt + 1)); continue; }
@@ -67,11 +67,13 @@ async function garminGet(token: string, path: string, query: Record<string, stri
 
 interface SyncSummary {
   activities: number; days: number; removedDuplicates: number; from: string; to: string;
-  detailsFetched: number; loadsFound: number; detailsPending: number;
+  detailsFetched: number; loadsFound: number; detailsPending: number; rateLimited: boolean;
 }
 
 // Tempo máximo gasto buscando detalhes por execução (o limite da Edge Function é 150 s).
 const DETAILS_BUDGET_MS = 60_000;
+// A Garmin respondeu 429 após ~90 detalhes em ~40 s; ~1 chamada/s fica bem abaixo disso.
+const DETAIL_INTERVAL_MS = 1000;
 
 async function syncUser(db: SupabaseClient, userId: string, apiKey: string, from: string, to: string): Promise<SyncSummary> {
   const token = await getToken(apiKey);
@@ -145,20 +147,32 @@ async function fetchTrainingLoads(db: SupabaseClient, userId: string, token: str
     .eq('user_id', userId).eq('source', 'garmin_api').is('garmin_detail_at', null)
     .order('start_time', { ascending: false }).limit(500);
   if (error) throw new Error(`select pending details: ${error.code}`);
-  let detailsFetched = 0, loadsFound = 0;
+  let detailsFetched = 0, loadsFound = 0, rateLimited = false, shapeLogged = false;
   for (const p of pending ?? []) {
     if (Date.now() > deadline) break;
     const gid = String(p.external_id).replace(/^garmin-/, '');
     if (!/^\d+$/.test(gid)) continue;
-    const load = extractDetailTrainingLoad(await garminGet(token, `/activity-service/activity/${gid}`));
+    let detail: unknown;
+    try {
+      detail = await garminGet(token, `/activity-service/activity/${gid}`, {}, 1);
+    } catch (e) {
+      // Limite da Garmin: para os detalhes sem derrubar a sincronização; continua na próxima.
+      if (e instanceof GarminError && e.code === 'rate_limited') { rateLimited = true; break; }
+      throw e;
+    }
+    const load = extractDetailTrainingLoad(detail);
+    if (load == null && !shapeLogged) {
+      shapeLogged = true; // só nomes de campos, nunca valores
+      log('detail_shape', { activity: gid, ...describeDetailShape(detail) });
+    }
     const upd: Record<string, unknown> = { garmin_detail_at: new Date().toISOString() };
     if (load != null) { upd.training_load = load; loadsFound++; }
     const { error: updErr } = await db.from('activities').update(upd).eq('id', p.id);
     if (updErr) throw new Error(`update detail: ${updErr.code}`);
     detailsFetched++;
-    await sleep(100);
+    await sleep(DETAIL_INTERVAL_MS);
   }
-  return { detailsFetched, loadsFound, detailsPending: (pending?.length ?? 0) - detailsFetched };
+  return { detailsFetched, loadsFound, detailsPending: (pending?.length ?? 0) - detailsFetched, rateLimited };
 }
 
 async function runSync(db: SupabaseClient, userId: string, full: boolean) {

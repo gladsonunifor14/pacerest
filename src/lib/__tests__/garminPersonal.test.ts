@@ -107,3 +107,19 @@ describe('Garmin Personal API — carga de treino oficial (detalhe da atividade)
     for (const g of groups) expect(new Set(g.map((r) => Object.keys(r).sort().join())).size).toBe(1);
   });
 });
+
+import { describeDetailShape } from '../../../supabase/functions/_shared/garmin-personal-map.ts';
+
+describe('Garmin Personal API — diagnóstico de formato do detalhe', () => {
+  it('lista só nomes de campos e caminhos com "load", nunca valores', () => {
+    const d = { activityId: 9, summaryDTO: { distance: 10000, averageHR: 150 }, metadataDTO: { trainingLoadSource: 'X' }, splits: [{ intensityLoad: 33.3 }] };
+    const s = describeDetailShape(d);
+    expect(s.top).toEqual(['activityId', 'summaryDTO', 'metadataDTO', 'splits']);
+    expect(s.summary).toEqual(['distance', 'averageHR']);
+    expect(s.loadPaths).toEqual(['metadataDTO.trainingLoadSource:string', 'splits[0].intensityLoad:number']);
+    expect(JSON.stringify(s)).not.toMatch(/10000|150|33\.3|"X"/);
+  });
+  it('tolera resposta vazia', () => {
+    expect(describeDetailShape(null)).toEqual({ top: ['object'], summary: [], loadPaths: [] });
+  });
+});
