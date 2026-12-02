@@ -59,3 +59,26 @@ describe('Garmin Personal API — métricas diárias', () => {
     expect(dateWindows('2025-12-02', '2026-12-02', 31)).toHaveLength(12);
   });
 });
+
+import { parseJsonBody, parseTokenResponse } from '../../../supabase/functions/_shared/garmin-personal-map.ts';
+
+describe('Garmin Personal API — token e corpo das respostas', () => {
+  const jwt = 'eyJhbGciOiJSUzI1NiJ9.eyJleHAiOjE3OTk5OTk5OTl9.c2lnbmF0dXJl';
+  it('lê o JWT em texto puro, como o cliente oficial (com quebra de linha)', () => {
+    expect(parseTokenResponse(`${jwt}\n`)).toBe(jwt);
+  });
+  it('aceita JSON ou string entre aspas por robustez', () => {
+    expect(parseTokenResponse(JSON.stringify({ access_token: jwt }))).toBe(jwt);
+    expect(parseTokenResponse(`"${jwt}"`)).toBe(jwt);
+  });
+  it('rejeita respostas que não são JWT', () => {
+    expect(parseTokenResponse('')).toBeNull();
+    expect(parseTokenResponse('<html>erro</html>')).toBeNull();
+    expect(parseTokenResponse('{"message":"x"}')).toBeNull();
+  });
+  it('corpo vazio = null; JSON inválido = undefined', () => {
+    expect(parseJsonBody('')).toBeNull();
+    expect(parseJsonBody('[]')).toEqual([]);
+    expect(parseJsonBody('<html>')).toBeUndefined();
+  });
+});

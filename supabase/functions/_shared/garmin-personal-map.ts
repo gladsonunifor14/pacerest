@@ -13,6 +13,30 @@ const within = (v: number | null, lo: number, hi: number) => (v != null && v >= 
 const r1 = (v: number | null) => (v == null ? null : Math.round(v * 10) / 10);
 const isDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
+/**
+ * Lê a resposta do endpoint de token. Segundo o cliente oficial da Garmin
+ * (garmin/connect-personal-api-python, auth.py), o corpo é o JWT em TEXTO PURO.
+ * Aceita também JSON com access_token/accessToken por robustez. Retorna null se não houver um JWT.
+ */
+export function parseTokenResponse(text: string): string | null {
+  let t = text.trim();
+  if (t.startsWith('{')) {
+    try {
+      const o = JSON.parse(t) as Obj;
+      const v = o.access_token ?? o.accessToken ?? o.token;
+      t = typeof v === 'string' ? v.trim() : '';
+    } catch { return null; }
+  }
+  if (t.startsWith('"') && t.endsWith('"')) t = t.slice(1, -1);
+  return /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*$/.test(t) ? t : null;
+}
+
+/** Corpo de resposta da API: vazio -> null; JSON inválido -> null (sem expor o conteúdo em erros/logs). */
+export function parseJsonBody(text: string): unknown {
+  if (!text.trim()) return null;
+  try { return JSON.parse(text); } catch { return undefined; }
+}
+
 /** "2026-11-20 09:30:00" (UTC) -> ISO */
 export function gmtToIso(s: unknown): string | null {
   if (typeof s !== 'string') return null;

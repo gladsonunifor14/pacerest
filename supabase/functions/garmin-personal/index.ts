@@ -7,7 +7,7 @@
 //   {action:'cron'} + header x-cron-secret  sincronização diária de todas as conexões (pg_cron)
 // Deploy com verify_jwt=false: a autenticação é feita aqui (JWT do usuário ou segredo do cron).
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.120.0';
-import { DailyAccumulator, dateWindows, mapPersonalActivity } from '../_shared/garmin-personal-map.ts';
+import { DailyAccumulator, dateWindows, mapPersonalActivity, parseJsonBody, parseTokenResponse } from '../_shared/garmin-personal-map.ts';
 import type { MappedActivity } from '../_shared/garmin-types.ts';
 
 const API = 'https://personal.connectapi.garmin.com';
@@ -37,13 +37,15 @@ const today = () => new Date().toISOString().slice(0, 10);
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 async function getToken(apiKey: string): Promise<string> {
-  const res = await fetch(TOKEN_URL, { method: 'POST', headers: { Authorization: `ApiKey ${apiKey}` } });
+  // O endpoint devolve o JWT em texto puro (ver cliente oficial garmin/connect-personal-api-python).
+  const res = await fetch(TOKEN_URL, { method: 'POST', headers: { Accept: '*/*', Authorization: `ApiKey ${apiKey}` } });
+  const text = await res.text();
   if (res.status === 401 || res.status === 403 || res.status === 400) throw new GarminError('invalid_key', `token ${res.status}`);
   if (res.status === 429) throw new GarminError('rate_limited', 'token 429');
   if (!res.ok) throw new GarminError('garmin_unavailable', `token ${res.status}`);
-  const body = await res.json() as Record<string, unknown>;
-  const token = body.access_token ?? body.accessToken ?? body.token;
-  if (typeof token !== 'string') throw new GarminError('garmin_unavailable', 'token sem access_token');
+  const token = parseTokenResponse(text);
+  // nunca registrar o corpo: ele é o próprio token
+  if (!token) throw new GarminError('garmin_unavailable', `token formato inesperado (ct=${res.headers.get('content-type')}, len=${text.length})`);
   return token;
 }
 
@@ -56,7 +58,9 @@ async function garminGet(token: string, path: string, query: Record<string, stri
     if (res.status === 429 || res.status >= 500) { await sleep(1500 * (attempt + 1)); continue; }
     if (res.status === 401 || res.status === 403) throw new GarminError('invalid_key', `${path} ${res.status}`);
     if (!res.ok) throw new GarminError('garmin_unavailable', `${path} ${res.status}`);
-    return await res.json();
+    const parsed = parseJsonBody(await res.text()); // 200 com corpo vazio = sem dados
+    if (parsed === undefined) throw new GarminError('garmin_unavailable', `${path} JSON inválido (ct=${res.headers.get('content-type')})`);
+    return parsed;
   }
   throw new GarminError('rate_limited', `${path} retries`);
 }
@@ -204,6 +208,8 @@ Deno.serve(async (req) => {
     }
     return json({ error: 'unknown_action' }, 400);
   } catch (e) {
+    // detalhe seguro: status HTTP/caminho; nunca a chave ou o token
+    log('action_failed', { user: user.id, action: body.action, code: e instanceof GarminError ? e.code : 'internal', detail: (e as Error).message?.slice(0, 200) });
     return errorResponse(e, cors);
   }
 });
