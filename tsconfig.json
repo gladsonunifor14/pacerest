@@ -13,7 +13,8 @@
     "isolatedModules": true,
     "resolveJsonModule": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "supabase/functions/_shared/garmin-map.ts"]
+  "include": ["src", "supabase/functions/_shared/garmin-map.ts", "supabase/functions/_shared/garmin-personal-map.ts", "supabase/functions/_shared/garmin-types.ts"]
 }
