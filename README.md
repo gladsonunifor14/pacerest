@@ -28,12 +28,14 @@ Toda a análise está em `src/lib/analytics/` (funções puras, testadas em `src
 ## Configuração
 
 ```bash
+git clone https://github.com/gladsonunifor14/pacerest.git
+cd pacerest
+git checkout claude/fervent-archimedes-pas3ac
 npm install
-cp .env.example .env.local   # preencha URL e anon key do Supabase
-npm run dev
+npm run dev        # abre em http://localhost:5173
 ```
 
-Sem as variáveis do Supabase o app abre em **modo demonstração** (180 dias de dados sintéticos).
+`.env.development` / `.env.production` já apontam para o projeto Supabase do PaceRest (a chave publicável é pública por design; quem protege os dados é o RLS). Para usar outro projeto, crie um `.env.local` (tem prioridade). Sem variáveis, o app abre em **modo demonstração**.
 
 ### Supabase
 
