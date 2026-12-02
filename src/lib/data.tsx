@@ -1,0 +1,88 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { analyze, type Analysis } from './analytics';
+import { toDay } from './analytics/util';
+import { useAuth } from './auth';
+import { demoDataset } from './demo';
+import { supabase } from './supabase';
+import type { Activity, DailyMetric, Dataset, Profile } from './types';
+
+interface DataState {
+  loading: boolean;
+  error: string | null;
+  dataset: Dataset;
+  profile: Profile | null;
+  analysis: Analysis;
+  asOf: string;
+  isEmpty: boolean;
+  reload: () => Promise<void>;
+  setProfile: (p: Profile) => void;
+}
+
+const ACT_COLS = 'external_id,source,start_time,sport,distance_m,duration_s,avg_hr,max_hr,elevation_gain_m,aerobic_te,anaerobic_te,training_load,vo2max,hr_zone_s';
+const DAILY_COLS = 'day,vo2max,hrv_night_ms,resting_hr,sleep_seconds,deep_sleep_seconds,rem_sleep_seconds,light_sleep_seconds,awake_seconds,sleep_score,spo2_avg,respiration_avg,stress_avg,body_battery_high,body_battery_low';
+
+/** Busca paginada (o PostgREST limita a 1000 linhas por requisição). */
+async function fetchAll<T>(table: string, cols: string, order: string, since: string, sinceCol: string): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase!.from(table).select(cols).gte(sinceCol, since).order(order).range(from, from + 999);
+    if (error) throw error;
+    out.push(...((data ?? []) as T[]));
+    if (!data || data.length < 1000) break;
+  }
+  return out;
+}
+
+const EMPTY: Dataset = { activities: [], daily: [], maxHr: null };
+const Ctx = createContext<DataState | null>(null);
+
+export function DataProvider({ children }: { children: ReactNode }) {
+  const { session, demo } = useAuth();
+  const [dataset, setDataset] = useState<Dataset>(EMPTY);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const asOf = toDay(new Date());
+
+  const reload = useCallback(async () => {
+    setError(null);
+    if (demo || !supabase || !session) {
+      setDataset(demo ? demoDataset(asOf) : EMPTY);
+      setProfile(demo ? { id: 'demo', full_name: 'Atleta Demonstração', phone_whatsapp: '+5585999999999', theme: 'system', max_hr: null, created_at: new Date().toISOString() } : null);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const since = new Date(Date.now() - 400 * 86_400_000);
+      const [prof, acts, daily] = await Promise.all([
+        supabase.from('profiles').select('id,full_name,phone_whatsapp,theme,max_hr,created_at').eq('id', session.user.id).single(),
+        fetchAll<Activity>('activities', ACT_COLS, 'start_time', since.toISOString(), 'start_time'),
+        fetchAll<DailyMetric>('daily_metrics', DAILY_COLS, 'day', toDay(since), 'day'),
+      ]);
+      if (prof.error) throw prof.error;
+      setProfile(prof.data as Profile);
+      setDataset({ activities: acts, daily, maxHr: prof.data?.max_hr ?? null });
+    } catch (e) {
+      console.error(e);
+      setError('Não foi possível carregar seus dados. Tente novamente.');
+    } finally {
+      setLoading(false);
+    }
+  }, [session, demo, asOf]);
+
+  useEffect(() => { void reload(); }, [reload]);
+
+  const analysis = useMemo(() => analyze(dataset, asOf), [dataset, asOf]);
+  const value: DataState = {
+    loading, error, dataset, profile, analysis, asOf, reload, setProfile,
+    isEmpty: dataset.activities.length === 0 && dataset.daily.length === 0,
+  };
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+export function useData() {
+  const v = useContext(Ctx);
+  if (!v) throw new Error('useData fora do DataProvider');
+  return v;
+}
