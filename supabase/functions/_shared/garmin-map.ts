@@ -2,38 +2,8 @@
 // Compartilhado entre o app (importação de JSON do "Exportar seus dados" do Garmin Connect)
 // e as Edge Functions (payloads push da Garmin Health/Activity API). Sem dependências.
 
-export interface MappedActivity {
-  external_id: string;
-  start_time: string;
-  sport: string;
-  distance_m: number | null;
-  duration_s: number | null;
-  avg_hr: number | null;
-  max_hr: number | null;
-  elevation_gain_m: number | null;
-  aerobic_te: number | null;
-  anaerobic_te: number | null;
-  training_load: number | null;
-  vo2max: number | null;
-  hr_zone_s: number[] | null;
-}
-
-export type MappedDaily = { day: string } & Partial<{
-  vo2max: number;
-  hrv_night_ms: number;
-  resting_hr: number;
-  sleep_seconds: number;
-  deep_sleep_seconds: number;
-  rem_sleep_seconds: number;
-  light_sleep_seconds: number;
-  awake_seconds: number;
-  sleep_score: number;
-  spo2_avg: number;
-  respiration_avg: number;
-  stress_avg: number;
-  body_battery_high: number;
-  body_battery_low: number;
-}>;
+import type { MappedActivity, MappedDaily } from './garmin-types.ts';
+export type { MappedActivity, MappedDaily };
 
 type Obj = Record<string, unknown>;
 const isObj = (x: unknown): x is Obj => typeof x === 'object' && x !== null && !Array.isArray(x);

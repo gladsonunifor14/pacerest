@@ -3,10 +3,11 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, PageHead } from '../components/ui';
 import { useAuth } from '../lib/auth';
 import { useData } from '../lib/data';
-import { garminApiEnabled, supabase } from '../lib/supabase';
+import { supabase } from '../lib/supabase';
 import { useTheme } from '../lib/theme';
 import type { ThemePref } from '../lib/types';
 import { normalizePhone } from './Auth';
+import GarminPersonalCard from '../components/GarminPersonalCard';
 
 const THEMES: { v: ThemePref; label: string }[] = [
   { v: 'light', label: 'Claro' },
@@ -36,7 +37,6 @@ export default function Profile() {
   );
   const [confirmDelete, setConfirmDelete] = useState('');
   const [deleting, setDeleting] = useState(false);
-  const [garminBusy, setGarminBusy] = useState(false);
 
   async function chooseTheme(t: ThemePref) {
     setPref(t);
@@ -77,15 +77,6 @@ export default function Profile() {
     nav('/entrar?excluida=1', { replace: true });
   }
 
-  async function connectGarmin() {
-    if (!supabase) return;
-    setGarminBusy(true);
-    const { data, error } = await supabase.functions.invoke<{ url: string }>('garmin-auth', { body: { action: 'start' } });
-    setGarminBusy(false);
-    if (error || !data?.url) return setMsg({ ok: false, text: 'Integração Garmin indisponível no momento.' });
-    location.assign(data.url);
-  }
-
   return (
     <>
       <PageHead title="Perfil" />
@@ -123,14 +114,7 @@ export default function Profile() {
         </div>
       </Card>
 
-      <Card title="Dados do Garmin">
-        <div className="row"><Link to="/importar"><span>Importar arquivos (CSV/JSON)</span><span aria-hidden>›</span></Link></div>
-        <div className="row">
-          {garminApiEnabled
-            ? <button className="btn" disabled={garminBusy || demo} onClick={connectGarmin}>{garminBusy ? 'Abrindo Garmin…' : 'Conectar conta Garmin'}</button>
-            : <span className="small muted">Conexão automática via API Garmin: em breve. Por enquanto use a importação de arquivos.</span>}
-        </div>
-      </Card>
+      <GarminPersonalCard demo={demo} />
 
       <Card title="Privacidade">
         <div className="row"><Link to="/termos"><span>Termos de Uso</span><span aria-hidden>›</span></Link></div>

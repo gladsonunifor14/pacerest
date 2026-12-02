@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import { DailyAccumulator, dateWindows, gmtToIso, mapPersonalActivity } from '../../../supabase/functions/_shared/garmin-personal-map.ts';
+
+describe('Garmin Personal API — atividades (SummarizedActivityDTO)', () => {
+  const dto = {
+    activityId: 18234567890, activityName: 'Fortaleza Corrida', startTimeLocal: '2026-11-20 06:30:00', startTimeGMT: '2026-11-20 09:30:00',
+    activityType: { typeId: 1, typeKey: 'running', parentTypeId: 17 },
+    distance: 10020.5, duration: 3130.2, elevationGain: 42, averageHR: 148.6, maxHR: 171,
+    aerobicTrainingEffect: 3.43, anaerobicTrainingEffect: 1.2, activityTrainingLoad: 142.7, vO2MaxValue: 52,
+    hrTimeInZone_1: 120.4, hrTimeInZone_2: 900, hrTimeInZone_3: 1500, hrTimeInZone_4: 600, hrTimeInZone_5: 10,
+  };
+  it('mapeia unidades e campos da especificação', () => {
+    expect(mapPersonalActivity(dto)).toEqual({
+      external_id: 'garmin-18234567890', start_time: '2026-11-20T09:30:00.000Z', sport: 'running',
+      distance_m: 10020.5, duration_s: 3130.2, avg_hr: 149, max_hr: 171, elevation_gain_m: 42,
+      aerobic_te: 3.4, anaerobic_te: 1.2, training_load: 142.7, vo2max: 52, hr_zone_s: [120, 900, 1500, 600, 10],
+    });
+  });
+  it('usa o mesmo external_id do export JSON (evita duplicar)', () => {
+    expect(mapPersonalActivity(dto)!.external_id).toBe('garmin-18234567890');
+  });
+  it('ignora registros sem id ou data', () => {
+    expect(mapPersonalActivity({ ...dto, activityId: undefined })).toBeNull();
+    expect(mapPersonalActivity({ ...dto, startTimeGMT: 'ontem' })).toBeNull();
+  });
+  it('sem zonas -> null; FC fora da faixa -> null', () => {
+    const a = mapPersonalActivity({ ...dto, hrTimeInZone_1: 0, hrTimeInZone_2: 0, hrTimeInZone_3: 0, hrTimeInZone_4: 0, hrTimeInZone_5: 0, averageHR: 0 })!;
+    expect(a.hr_zone_s).toBeNull();
+    expect(a.avg_hr).toBeNull();
+  });
+  it('converte data GMT', () => expect(gmtToIso('2026-01-02 03:04:05')).toBe('2026-01-02T03:04:05.000Z'));
+});
+
+describe('Garmin Personal API — métricas diárias', () => {
+  it('combina resumo diário, sono, VFC e VO2máx; valores noturnos têm prioridade', () => {
+    const acc = new DailyAccumulator();
+    acc.addDailySummaries({ data: [{ calendarDate: '2026-11-20', heartRate: { restingValue: 48 }, stress: { avgLevel: 26 }, bodyBattery: { maxValue: 91, minValue: 18 }, respiration: { avgValue: 16 }, pulseOx: { avgValue: 95 } },
+      { calendarDate: '2026-11-21', stress: { avgLevel: -1 }, heartRate: { restingValue: 49 } }] });
+    acc.addSleep([{ calendarDate: '2026-11-20', sleepTimeSeconds: 26000, deepSleepSeconds: 5000, lightSleepSeconds: 15000, remSleepSeconds: 6000, awakeSleepSeconds: 900, averageSpO2Value: 96.24, averageRespirationValue: 14.06, sleepScores: { overall: { value: 81, qualifierKey: 'GOOD' } } }]);
+    acc.addHrv({ hrvSummaries: [{ calendarDate: '2026-11-20', lastNightAvg: 63, weeklyAvg: 60, status: 'BALANCED' }], userProfilePk: 1 });
+    acc.addMaxMet([{ generic: { calendarDate: '2026-11-20', vo2MaxPreciseValue: 52.36, vo2MaxValue: 52 }, cycling: null }]);
+    const rows = acc.rows();
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toEqual({
+      day: '2026-11-20', resting_hr: 48, stress_avg: 26, body_battery_high: 91, body_battery_low: 18,
+      respiration_avg: 14.1, spo2_avg: 96.2, sleep_seconds: 26000, deep_sleep_seconds: 5000, light_sleep_seconds: 15000,
+      rem_sleep_seconds: 6000, awake_seconds: 900, sleep_score: 81, hrv_night_ms: 63, vo2max: 52.4,
+    });
+    expect(rows[1]).toEqual({ day: '2026-11-21', resting_hr: 49 }); // estresse -1 = sem dado
+  });
+  it('tolera respostas vazias/nulas (204/404)', () => {
+    const acc = new DailyAccumulator();
+    acc.addDailySummaries(null); acc.addSleep(null); acc.addHrv(null); acc.addMaxMet(null);
+    expect(acc.rows()).toEqual([]);
+  });
+  it('divide intervalos respeitando o limite por chamada', () => {
+    expect(dateWindows('2026-01-01', '2026-03-01', 31)).toEqual([['2026-01-01', '2026-01-31'], ['2026-02-01', '2026-03-01']]);
+    expect(dateWindows('2026-01-01', '2026-01-01', 28)).toEqual([['2026-01-01', '2026-01-01']]);
+    expect(dateWindows('2025-12-02', '2026-12-02', 31)).toHaveLength(12);
+  });
+});

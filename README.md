@@ -18,12 +18,22 @@ Toda a análise está em `src/lib/analytics/` (funções puras, testadas em `src
 
 ## Integração Garmin
 
-1. **Agora — importação de arquivos** (`/importar`):
+1. **Garmin Connect Personal API (ativa)** — integração pessoal do dono do app, sem aprovação da Garmin.
+   - Em Perfil → *Garmin Connect*, cole a chave criada em [Personal API Key](https://connect.garmin.com/app/settings/personalApiToken).
+   - A Edge Function `garmin-personal` valida a chave, guarda-a cifrada no **Supabase Vault** e importa 1 ano de atividades,
+     resumo diário (FC de repouso, estresse, Body Battery, respiração, SpO2), sono, VFC e VO2máx.
+   - `pg_cron` sincroniza todo dia às 06:17 (Brasília); há também "Sincronizar agora".
+   - Atividades importadas antes por CSV são substituídas pelas da API (sem duplicar).
+   - Pelos termos da Garmin, a Personal API é para os próprios dados: só contas em `garmin_personal_access` veem o recurso.
+     Para liberar outra conta: `insert into garmin_personal_access (user_id) select id from auth.users where email = '...';`
+   - Endpoints e campos seguem a especificação OpenAPI oficial (Personal API 1.0.0, https://developer.garmin.com/gc-developer-program/personal/swagger-docs/).
+2. **Importação de arquivos** (`/importar`), para qualquer usuário:
    - CSV de atividades do Garmin Connect (PT ou EN);
    - JSON do "Exportar seus dados" da Garmin (`*_summarizedActivities.json`, `*_sleepData.json`, `UDSFile_*.json`, `*healthStatusData*.json`, `MetricsMaxMetData*.json`);
    - CSV de métricas diárias no modelo do app.
    Reimportar é idempotente (upsert por `external_id` / dia).
-2. **Depois — API oficial**: a Garmin Health/Activity API exige aprovação no [Garmin Connect Developer Program](https://developer.garmin.com/gc-developer-program/). O código já está pronto em `supabase/functions/garmin-auth` (OAuth 2.0 + PKCE) e `supabase/functions/garmin-webhook` (notificações push), usando o mesmo mapeador da importação (`supabase/functions/_shared/garmin-map.ts`). Ao ser aprovado, confirme as URLs de OAuth no portal Garmin e ative `VITE_ENABLE_GARMIN_API=true`.
+3. **Garmin Connect Developer Program (não ativo)** — para conectar *qualquer* usuário via OAuth seria preciso aprovação da Garmin.
+   O esboço está em `supabase/functions/garmin-auth` e `garmin-webhook` (não publicados).
 
 ## Configuração
 
@@ -42,9 +52,7 @@ npm run dev        # abre em http://localhost:5173
 ```bash
 supabase link --project-ref <ref>
 supabase db push                      # aplica supabase/migrations
-supabase functions deploy garmin-auth --no-verify-jwt
-supabase functions deploy garmin-webhook --no-verify-jwt
-supabase secrets set APP_URL=https://seu-dominio GARMIN_CLIENT_ID=... GARMIN_CLIENT_SECRET=... GARMIN_WEBHOOK_TOKEN=$(openssl rand -hex 32)
+supabase functions deploy garmin-personal --no-verify-jwt   # autentica JWT/cron internamente
 ```
 
 No painel:
