@@ -17,6 +17,12 @@ export const IconInfo = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><circl
 export const IconPause = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><circle cx="12" cy="12" r="9" /><path d="M10 9v6M14 9v6" /></svg>;
 export const IconBed = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M3 18V7" /><path d="M3 14h18v4" /><path d="M21 14v-2a3 3 0 0 0-3-3h-7v5" /><circle cx="7" cy="11" r="2" /></svg>;
 export const IconUpload = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M12 16V4" /><path d="m7 9 5-5 5 5" /><path d="M4 20h16" /></svg>;
+/** Marca do PaceRest: o pulso do treino termina numa lua (esforço e descanso). Cores fixas da marca. */
 export const IconLogo = (p: SVGProps<SVGSVGElement>) => (
-  <svg viewBox="0 0 64 64" aria-hidden {...p}><rect width="64" height="64" rx="14" fill="var(--text)" /><path d="M10 40h10l6-16 8 26 6-18 4 8h10" fill="none" stroke="var(--accent)" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+  <svg viewBox="0 0 120 120" aria-hidden {...p}>
+    <rect width="120" height="120" rx="26" fill="#1b2160" />
+    <circle cx="96" cy="30" r="1.6" fill="#fff" opacity=".7" /><circle cx="80" cy="20" r="1.1" fill="#fff" opacity=".5" /><circle cx="104" cy="52" r="1.1" fill="#fff" opacity=".5" />
+    <path d="M14 68H36L44 46L55 88L64 58H72" fill="none" stroke="#ff6a2b" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
+    <circle cx="90" cy="64" r="17" fill="#f7ecd8" /><circle cx="97" cy="58" r="14.5" fill="#1b2160" />
+  </svg>
 );
