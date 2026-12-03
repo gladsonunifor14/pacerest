@@ -13,6 +13,30 @@ const within = (v: number | null, lo: number, hi: number) => (v != null && v >= 
 const r1 = (v: number | null) => (v == null ? null : Math.round(v * 10) / 10);
 const isDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
+/**
+ * Lê a resposta do endpoint de token. Segundo o cliente oficial da Garmin
+ * (garmin/connect-personal-api-python, auth.py), o corpo é o JWT em TEXTO PURO.
+ * Aceita também JSON com access_token/accessToken por robustez. Retorna null se não houver um JWT.
+ */
+export function parseTokenResponse(text: string): string | null {
+  let t = text.trim();
+  if (t.startsWith('{')) {
+    try {
+      const o = JSON.parse(t) as Obj;
+      const v = o.access_token ?? o.accessToken ?? o.token;
+      t = typeof v === 'string' ? v.trim() : '';
+    } catch { return null; }
+  }
+  if (t.startsWith('"') && t.endsWith('"')) t = t.slice(1, -1);
+  return /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*$/.test(t) ? t : null;
+}
+
+/** Corpo de resposta da API: vazio -> null; JSON inválido -> null (sem expor o conteúdo em erros/logs). */
+export function parseJsonBody(text: string): unknown {
+  if (!text.trim()) return null;
+  try { return JSON.parse(text); } catch { return undefined; }
+}
+
 /** "2026-11-20 09:30:00" (UTC) -> ISO */
 export function gmtToIso(s: unknown): string | null {
   if (typeof s !== 'string') return null;
@@ -43,6 +67,54 @@ export function mapPersonalActivity(a: Obj): MappedActivity | null {
     vo2max: within(num(a.vO2MaxValue), 10, 100),
     hr_zone_s: zones.some((z) => z > 0) ? zones.map((z) => Math.round(z)) : null,
   };
+}
+
+/**
+ * GET /activity-service/activity/{activityId} -> ActivitySummaryDTO.
+ * A carga de treino oficial fica em summaryDTO.activityTrainingLoad (a lista de atividades não a traz).
+ */
+export function extractDetailTrainingLoad(detail: unknown): number | null {
+  if (!isObj(detail) || !isObj(detail.summaryDTO)) return null;
+  const v = within(num(detail.summaryDTO.activityTrainingLoad), 0, 5000);
+  return v == null ? null : Math.round(v * 10) / 10;
+}
+
+/**
+ * Diagnóstico de formato: devolve só NOMES de campos (nunca valores) do detalhe da atividade,
+ * incluindo os caminhos de qualquer campo cujo nome contenha "load", para localizar a carga de treino.
+ */
+export function describeDetailShape(detail: unknown): { top: string[]; summary: string[]; loadPaths: string[] } {
+  const top = isObj(detail) ? Object.keys(detail).slice(0, 60) : [Array.isArray(detail) ? 'array' : typeof detail];
+  const summary = isObj(detail) && isObj(detail.summaryDTO) ? Object.keys(detail.summaryDTO).slice(0, 120) : [];
+  const loadPaths: string[] = [];
+  const walk = (x: unknown, path: string, depth: number) => {
+    if (depth > 4 || loadPaths.length >= 20) return;
+    if (Array.isArray(x)) { if (x.length) walk(x[0], `${path}[0]`, depth + 1); return; }
+    if (!isObj(x)) return;
+    for (const [k, v] of Object.entries(x)) {
+      const p = path ? `${path}.${k}` : k;
+      if (/load/i.test(k)) loadPaths.push(`${p}:${v === null ? 'null' : typeof v}`);
+      walk(v, p, depth + 1);
+    }
+  };
+  walk(detail, '', 0);
+  return { top, summary, loadPaths };
+}
+
+/**
+ * Agrupa linhas para upsert de modo que campos nulos NÃO sobrescrevam valores já gravados
+ * (ex.: a carga oficial obtida pelo detalhe). Num upsert do PostgREST, as colunas atualizadas são
+ * as chaves do lote; por isso cada lote tem um conjunto uniforme de chaves sem os campos nulos.
+ */
+export function groupForUpsert<T extends Record<string, unknown>>(rows: T[], omitWhenNull: string[]): Record<string, unknown>[][] {
+  const groups = new Map<string, Record<string, unknown>[]>();
+  for (const r of rows) {
+    const row: Record<string, unknown> = { ...r };
+    for (const k of omitWhenNull) if (row[k] == null) delete row[k];
+    const sig = Object.keys(row).sort().join(',');
+    groups.set(sig, [...(groups.get(sig) ?? []), row]);
+  }
+  return [...groups.values()];
 }
 
 /** Acumula métricas por dia sem sobrescrever valores já definidos por fonte mais específica. */

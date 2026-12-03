@@ -59,3 +59,67 @@ describe('Garmin Personal API — métricas diárias', () => {
     expect(dateWindows('2025-12-02', '2026-12-02', 31)).toHaveLength(12);
   });
 });
+
+import { parseJsonBody, parseTokenResponse } from '../../../supabase/functions/_shared/garmin-personal-map.ts';
+
+describe('Garmin Personal API — token e corpo das respostas', () => {
+  const jwt = 'eyJhbGciOiJSUzI1NiJ9.eyJleHAiOjE3OTk5OTk5OTl9.c2lnbmF0dXJl';
+  it('lê o JWT em texto puro, como o cliente oficial (com quebra de linha)', () => {
+    expect(parseTokenResponse(`${jwt}\n`)).toBe(jwt);
+  });
+  it('aceita JSON ou string entre aspas por robustez', () => {
+    expect(parseTokenResponse(JSON.stringify({ access_token: jwt }))).toBe(jwt);
+    expect(parseTokenResponse(`"${jwt}"`)).toBe(jwt);
+  });
+  it('rejeita respostas que não são JWT', () => {
+    expect(parseTokenResponse('')).toBeNull();
+    expect(parseTokenResponse('<html>erro</html>')).toBeNull();
+    expect(parseTokenResponse('{"message":"x"}')).toBeNull();
+  });
+  it('corpo vazio = null; JSON inválido = undefined', () => {
+    expect(parseJsonBody('')).toBeNull();
+    expect(parseJsonBody('[]')).toEqual([]);
+    expect(parseJsonBody('<html>')).toBeUndefined();
+  });
+});
+
+import { extractDetailTrainingLoad, groupForUpsert } from '../../../supabase/functions/_shared/garmin-personal-map.ts';
+
+describe('Garmin Personal API — carga de treino oficial (detalhe da atividade)', () => {
+  it('lê summaryDTO.activityTrainingLoad (ActivitySummaryDTO)', () => {
+    expect(extractDetailTrainingLoad({ activityId: 1, summaryDTO: { activityTrainingLoad: 142.66, aerobicTrainingEffect: 3.4 } })).toBe(142.7);
+  });
+  it('sem carga, fora da faixa ou resposta vazia -> null', () => {
+    expect(extractDetailTrainingLoad({ summaryDTO: {} })).toBeNull();
+    expect(extractDetailTrainingLoad({ summaryDTO: { activityTrainingLoad: -1 } })).toBeNull();
+    expect(extractDetailTrainingLoad(null)).toBeNull();
+    expect(extractDetailTrainingLoad({ activityTrainingLoad: 50 })).toBeNull(); // precisa estar em summaryDTO
+  });
+  it('upsert não leva campos nulos (não apaga a carga já gravada)', () => {
+    const groups = groupForUpsert([
+      { external_id: 'a', training_load: null, vo2max: null, avg_hr: 150 },
+      { external_id: 'b', training_load: 80, vo2max: null, avg_hr: 140 },
+      { external_id: 'c', training_load: null, vo2max: null, avg_hr: 145 },
+    ], ['training_load', 'vo2max']);
+    expect(groups).toHaveLength(2);
+    expect(groups[0]).toEqual([{ external_id: 'a', avg_hr: 150 }, { external_id: 'c', avg_hr: 145 }]);
+    expect(groups[1]).toEqual([{ external_id: 'b', training_load: 80, avg_hr: 140 }]);
+    for (const g of groups) expect(new Set(g.map((r) => Object.keys(r).sort().join())).size).toBe(1);
+  });
+});
+
+import { describeDetailShape } from '../../../supabase/functions/_shared/garmin-personal-map.ts';
+
+describe('Garmin Personal API — diagnóstico de formato do detalhe', () => {
+  it('lista só nomes de campos e caminhos com "load", nunca valores', () => {
+    const d = { activityId: 9, summaryDTO: { distance: 10000, averageHR: 150 }, metadataDTO: { trainingLoadSource: 'X' }, splits: [{ intensityLoad: 33.3 }] };
+    const s = describeDetailShape(d);
+    expect(s.top).toEqual(['activityId', 'summaryDTO', 'metadataDTO', 'splits']);
+    expect(s.summary).toEqual(['distance', 'averageHR']);
+    expect(s.loadPaths).toEqual(['metadataDTO.trainingLoadSource:string', 'splits[0].intensityLoad:number']);
+    expect(JSON.stringify(s)).not.toMatch(/10000|150|33\.3|"X"/);
+  });
+  it('tolera resposta vazia', () => {
+    expect(describeDetailShape(null)).toEqual({ top: ['object'], summary: [], loadPaths: [] });
+  });
+});

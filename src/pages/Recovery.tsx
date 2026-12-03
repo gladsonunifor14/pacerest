@@ -5,7 +5,7 @@ import { useData } from '../lib/data';
 import type { Baseline, RecoveryDay } from '../lib/analytics/recovery';
 import { shortDay } from '../lib/analytics/util';
 
-const SLEEP = { deep: '#1d4ed8', rem: '#60a5fa', light: '#bfdbfe' }; // rampa sequencial (profundo → leve)
+const SLEEP = { deep: '#262f8a', rem: '#6c76e8', light: '#c3c7f7' }; // rampa sequencial índigo (Rest): profundo → leve
 
 function BaselineNote({ b, unit, goodWhenUp = true }: { b: Baseline | null; unit: string; goodWhenUp?: boolean }) {
   if (!b) return <p className="tiny">Linha de base indisponível (mínimo de 7 dias).</p>;

@@ -7,7 +7,7 @@
 //   {action:'cron'} + header x-cron-secret  sincronização diária de todas as conexões (pg_cron)
 // Deploy com verify_jwt=false: a autenticação é feita aqui (JWT do usuário ou segredo do cron).
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.120.0';
-import { DailyAccumulator, dateWindows, mapPersonalActivity } from '../_shared/garmin-personal-map.ts';
+import { DailyAccumulator, dateWindows, describeDetailShape, extractDetailTrainingLoad, groupForUpsert, mapPersonalActivity, parseJsonBody, parseTokenResponse } from '../_shared/garmin-personal-map.ts';
 import type { MappedActivity } from '../_shared/garmin-types.ts';
 
 const API = 'https://personal.connectapi.garmin.com';
@@ -37,34 +37,47 @@ const today = () => new Date().toISOString().slice(0, 10);
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 async function getToken(apiKey: string): Promise<string> {
-  const res = await fetch(TOKEN_URL, { method: 'POST', headers: { Authorization: `ApiKey ${apiKey}` } });
+  // O endpoint devolve o JWT em texto puro (ver cliente oficial garmin/connect-personal-api-python).
+  const res = await fetch(TOKEN_URL, { method: 'POST', headers: { Accept: '*/*', Authorization: `ApiKey ${apiKey}` } });
+  const text = await res.text();
   if (res.status === 401 || res.status === 403 || res.status === 400) throw new GarminError('invalid_key', `token ${res.status}`);
   if (res.status === 429) throw new GarminError('rate_limited', 'token 429');
   if (!res.ok) throw new GarminError('garmin_unavailable', `token ${res.status}`);
-  const body = await res.json() as Record<string, unknown>;
-  const token = body.access_token ?? body.accessToken ?? body.token;
-  if (typeof token !== 'string') throw new GarminError('garmin_unavailable', 'token sem access_token');
+  const token = parseTokenResponse(text);
+  // nunca registrar o corpo: ele é o próprio token
+  if (!token) throw new GarminError('garmin_unavailable', `token formato inesperado (ct=${res.headers.get('content-type')}, len=${text.length})`);
   return token;
 }
 
-async function garminGet(token: string, path: string, query: Record<string, string | number> = {}): Promise<unknown> {
+async function garminGet(token: string, path: string, query: Record<string, string | number> = {}, maxAttempts = 3): Promise<unknown> {
   const url = new URL(API + path);
   for (const [k, v] of Object.entries(query)) url.searchParams.set(k, String(v));
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const res = await fetch(url, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
     if (res.status === 204 || res.status === 404) return null; // sem dados no período
     if (res.status === 429 || res.status >= 500) { await sleep(1500 * (attempt + 1)); continue; }
     if (res.status === 401 || res.status === 403) throw new GarminError('invalid_key', `${path} ${res.status}`);
     if (!res.ok) throw new GarminError('garmin_unavailable', `${path} ${res.status}`);
-    return await res.json();
+    const parsed = parseJsonBody(await res.text()); // 200 com corpo vazio = sem dados
+    if (parsed === undefined) throw new GarminError('garmin_unavailable', `${path} JSON inválido (ct=${res.headers.get('content-type')})`);
+    return parsed;
   }
   throw new GarminError('rate_limited', `${path} retries`);
 }
 
-interface SyncSummary { activities: number; days: number; removedDuplicates: number; from: string; to: string }
+interface SyncSummary {
+  activities: number; days: number; removedDuplicates: number; from: string; to: string;
+  detailsFetched: number; loadsFound: number; detailsPending: number; rateLimited: boolean;
+}
+
+// Tempo máximo gasto buscando detalhes por execução (o limite da Edge Function é 150 s).
+const DETAILS_BUDGET_MS = 60_000;
+// A Garmin respondeu 429 após ~90 detalhes em ~40 s; ~1 chamada/s fica bem abaixo disso.
+const DETAIL_INTERVAL_MS = 1000;
 
 async function syncUser(db: SupabaseClient, userId: string, apiKey: string, from: string, to: string): Promise<SyncSummary> {
   const token = await getToken(apiKey);
+  const deadline = Date.now() + 30_000 + DETAILS_BUDGET_MS; // ~30 s para lista + métricas, depois os detalhes
 
   // ── Atividades (paginadas, 100 por página)
   const activities: MappedActivity[] = [];
@@ -95,10 +108,13 @@ async function syncUser(db: SupabaseClient, userId: string, apiKey: string, from
 
   // ── Gravação
   if (activities.length) {
+    // campos nulos da lista (carga, VO2) não podem apagar o que o detalhe já gravou
     const rows = activities.map((a) => ({ ...a, user_id: userId, source: 'garmin_api' }));
-    for (let i = 0; i < rows.length; i += 500) {
-      const { error } = await db.from('activities').upsert(rows.slice(i, i + 500), { onConflict: 'user_id,external_id' });
-      if (error) throw new Error(`upsert activities: ${error.code}`);
+    for (const group of groupForUpsert(rows, ['training_load', 'vo2max'])) {
+      for (let i = 0; i < group.length; i += 500) {
+        const { error } = await db.from('activities').upsert(group.slice(i, i + 500), { onConflict: 'user_id,external_id' });
+        if (error) throw new Error(`upsert activities: ${error.code}`);
+      }
     }
   }
   if (daily.length) {
@@ -117,7 +133,46 @@ async function syncUser(db: SupabaseClient, userId: string, apiKey: string, from
     }
   }
   const { data: removed } = await db.rpc('garmin_dedupe_activities', { p_user: userId });
-  return { activities: activities.length, days: daily.length, removedDuplicates: Number(removed ?? 0), from, to };
+  const details = await fetchTrainingLoads(db, userId, token, deadline);
+  return { activities: activities.length, days: daily.length, removedDuplicates: Number(removed ?? 0), from, to, ...details };
+}
+
+/**
+ * Carga de treino oficial: só existe no detalhe da atividade (summaryDTO.activityTrainingLoad).
+ * Busca as atividades ainda não consultadas, das mais recentes para as mais antigas, até o prazo;
+ * o restante continua na próxima sincronização (diária ou manual).
+ */
+async function fetchTrainingLoads(db: SupabaseClient, userId: string, token: string, deadline: number) {
+  const { data: pending, error } = await db.from('activities').select('id, external_id')
+    .eq('user_id', userId).eq('source', 'garmin_api').is('garmin_detail_at', null)
+    .order('start_time', { ascending: false }).limit(500);
+  if (error) throw new Error(`select pending details: ${error.code}`);
+  let detailsFetched = 0, loadsFound = 0, rateLimited = false, shapeLogged = false;
+  for (const p of pending ?? []) {
+    if (Date.now() > deadline) break;
+    const gid = String(p.external_id).replace(/^garmin-/, '');
+    if (!/^\d+$/.test(gid)) continue;
+    let detail: unknown;
+    try {
+      detail = await garminGet(token, `/activity-service/activity/${gid}`, {}, 1);
+    } catch (e) {
+      // Limite da Garmin: para os detalhes sem derrubar a sincronização; continua na próxima.
+      if (e instanceof GarminError && e.code === 'rate_limited') { rateLimited = true; break; }
+      throw e;
+    }
+    const load = extractDetailTrainingLoad(detail);
+    if (load == null && !shapeLogged) {
+      shapeLogged = true; // só nomes de campos, nunca valores
+      log('detail_shape', { activity: gid, ...describeDetailShape(detail) });
+    }
+    const upd: Record<string, unknown> = { garmin_detail_at: new Date().toISOString() };
+    if (load != null) { upd.training_load = load; loadsFound++; }
+    const { error: updErr } = await db.from('activities').update(upd).eq('id', p.id);
+    if (updErr) throw new Error(`update detail: ${updErr.code}`);
+    detailsFetched++;
+    await sleep(DETAIL_INTERVAL_MS);
+  }
+  return { detailsFetched, loadsFound, detailsPending: (pending?.length ?? 0) - detailsFetched, rateLimited };
 }
 
 async function runSync(db: SupabaseClient, userId: string, full: boolean) {
@@ -204,6 +259,8 @@ Deno.serve(async (req) => {
     }
     return json({ error: 'unknown_action' }, 400);
   } catch (e) {
+    // detalhe seguro: status HTTP/caminho; nunca a chave ou o token
+    log('action_failed', { user: user.id, action: body.action, code: e instanceof GarminError ? e.code : 'internal', detail: (e as Error).message?.slice(0, 200) });
     return errorResponse(e, cors);
   }
 });
