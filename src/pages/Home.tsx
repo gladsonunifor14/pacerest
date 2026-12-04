@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Card, Delta, EmptyState, PageHead, Pill, Skeleton, Sparkline, fmt } from '../components/ui';
 import { IconAlert, IconBed, IconBolt, IconCheck, IconHeart, IconInfo, IconLungs, IconPause, IconPulse, IconRoute } from '../components/Icons';
 import { useData } from '../lib/data';
+import SportsSummary from '../components/SportsSummary';
 import type { RecoKind } from '../lib/analytics/home';
 
 const KIND_LABEL: Record<RecoKind, string> = { treino: 'Treino', pausa: 'Pausa', descanso: 'Descanso', sono: 'Sono' };
@@ -48,6 +49,8 @@ export default function Home() {
               <Sparkline data={cards.volume.spark} color="var(--s3)" />
             </div>
           </div>
+
+          <div className="section"><SportsSummary sports={analysis.sports} /></div>
 
           <div className="section">
             <Card

@@ -80,6 +80,18 @@ export function extractDetailTrainingLoad(detail: unknown): number | null {
 }
 
 /**
+ * RPE registrado no relógio (summaryDTO.directWorkoutRpe, confirmado na resposta real do detalhe).
+ * A Garmin guarda a escala 1–10 multiplicada por 10 (10..100); aceita também 1..10.
+ */
+export function extractDetailRpe(detail: unknown): number | null {
+  if (!isObj(detail) || !isObj(detail.summaryDTO)) return null;
+  const raw = num(detail.summaryDTO.directWorkoutRpe);
+  if (raw == null || raw <= 0) return null;
+  const v = Math.round(raw > 10 ? raw / 10 : raw);
+  return v >= 1 && v <= 10 ? v : null;
+}
+
+/**
  * Diagnóstico de formato: devolve só NOMES de campos (nunca valores) do detalhe da atividade,
  * incluindo os caminhos de qualquer campo cujo nome contenha "load", para localizar a carga de treino.
  */

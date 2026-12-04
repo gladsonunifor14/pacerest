@@ -32,3 +32,10 @@ verify_jwt = false
 
 [functions.garmin-auth]
 verify_jwt = false
+
+# Autenticam internamente (JWT do usuário ou segredo do pg_cron guardado no Vault)
+[functions.garmin-personal]
+verify_jwt = false
+
+[functions.weekly-report]
+verify_jwt = false

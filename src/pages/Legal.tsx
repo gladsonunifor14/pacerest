@@ -60,6 +60,8 @@ export function PrivacyContent() {
       <p>Não solicitamos CPF, endereço, data de nascimento, documentos ou dados de pagamento.</p>
       <h2>2. Dados de treino e saúde que você nos fornece</h2>
       <p>Para gerar as análises, o app processa as atividades e métricas que <em>você</em> importa ou autoriza via integração Garmin (ex.: distância, ritmo, frequência cardíaca, VO2máx, VFC, sono, SpO2, respiração, estresse, Body Battery). Por serem dados referentes à saúde (dados sensíveis, art. 11 da LGPD), eles são tratados com base no seu consentimento, apenas para gerar as suas análises, e nunca são vendidos, compartilhados para publicidade ou exibidos a outras pessoas.</p>
+      <h2>2.1 Relatório semanal (opcional)</h2>
+      <p>Se você ativar em Perfil → Relatório semanal, enviamos toda segunda-feira um resumo da sua semana (treinos, carga, sono, VFC, FC de repouso, VO2máx e recomendações) para o seu e-mail. O envio é desligado por padrão e pode ser desativado a qualquer momento no mesmo lugar.</p>
       <h2>3. Finalidade e base legal</h2>
       <ul>
         <li>Execução do serviço que você contratou (art. 7º, V) — criar e manter sua conta.</li>
@@ -70,7 +72,7 @@ export function PrivacyContent() {
       <h2>5. Armazenamento e segurança</h2>
       <p>Os dados ficam no Supabase (PostgreSQL) com criptografia em trânsito (TLS) e em repouso, e regras de acesso por linha (RLS) que garantem que cada usuário só acessa os próprios registros. Tokens de integração com a Garmin nunca são expostos ao aplicativo.</p>
       <h2>6. Compartilhamento</h2>
-      <p>Não compartilhamos seus dados com terceiros, exceto os operadores necessários para o funcionamento do serviço (hospedagem/banco de dados e envio de e-mail/WhatsApp), sob contrato e apenas para essa finalidade.</p>
+      <p>Não compartilhamos seus dados com terceiros, exceto os operadores necessários para o funcionamento do serviço (hospedagem/banco de dados no Supabase, publicação do site no Netlify e envio de e-mail pelo Resend, inclusive do relatório semanal quando você o ativa), sob contrato e apenas para essa finalidade.</p>
       <h2>7. Seus direitos (art. 18 da LGPD)</h2>
       <ul>
         <li>Confirmar e acessar seus dados — tudo o que guardamos aparece no app.</li>

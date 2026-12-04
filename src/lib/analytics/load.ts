@@ -1,6 +1,7 @@
 // Carga de treino: diária, aguda (7d), crônica (28d) e relação aguda:crônica (ACWR).
-import type { Activity, DailyMetric } from '../types';
-import { addDays, dayRange, mean, median, round, toDay } from './util';
+import type { Activity, DailyMetric } from '../types.ts';
+import { addDays, dayRange, mean, median, round, toDay } from './util.ts';
+import { sessionLoad } from './sport.ts';
 
 export interface LoadPoint {
   day: string;
@@ -30,15 +31,14 @@ export interface LoadAnalysis {
   monotony: number | null; // Foster (últimos 7 dias)
 }
 
-/** Carga de uma atividade: usa a carga do Garmin; senão TRIMP de Banister; senão duração. */
+/**
+ * Carga de uma atividade = esforço percebido × duração (session RPE de Foster), em UA.
+ * Vale para todos os esportes; sem RPE informado, o RPE é estimado pela FC (ver sport.ts).
+ * A "carga de treino" da Garmin não é usada: a Personal API não a fornece e misturar
+ * escalas diferentes distorceria a relação aguda:crônica.
+ */
 export function activityLoad(a: Activity, maxHr: number, restHr: number): number {
-  if (a.training_load != null && a.training_load > 0) return a.training_load;
-  const minutes = (a.duration_s ?? 0) / 60;
-  if (a.avg_hr && maxHr > restHr) {
-    const hrr = Math.min(1, Math.max(0, (a.avg_hr - restHr) / (maxHr - restHr)));
-    return minutes * hrr * 0.64 * Math.exp(1.92 * hrr);
-  }
-  return minutes * 0.8;
+  return sessionLoad(a, maxHr, restHr);
 }
 
 export function classifyAcwr(acwr: number | null): RiskLevel {
@@ -89,7 +89,7 @@ export function analyzeLoad(
     acute = la * load + (1 - la) * acute;
     chronic = lc * load + (1 - lc) * chronic;
     // ACWR só é confiável após ~3 semanas de histórico e com base crônica mínima
-    const acwr = i >= 21 && chronic > 5 ? acute / chronic : null;
+    const acwr = i >= 21 && chronic > 20 ? acute / chronic : null; // base crônica mínima (UA/dia)
     all.push({ day, load: round(load, 0), acute: round(acute, 1), chronic: round(chronic, 1), acwr: acwr == null ? null : round(acwr, 2), risk: classifyAcwr(acwr) });
   });
   const series = all.filter((p) => p.day > addDays(asOf, -windowDays));
@@ -116,7 +116,7 @@ export function analyzeLoad(
     weeks.unshift({ weekStart: slice[0].day, total: slice.reduce((s, p) => s + p.load, 0) });
   }
   const weeklyJumps = weeks.slice(1)
-    .map((w, i) => ({ weekStart: w.weekStart, pct: weeks[i].total > 50 ? (w.total / weeks[i].total - 1) * 100 : 0 }))
+    .map((w, i) => ({ weekStart: w.weekStart, pct: weeks[i].total > 200 ? (w.total / weeks[i].total - 1) * 100 : 0 }))
     .filter((w) => w.pct > 30)
     .map((w) => ({ ...w, pct: round(w.pct, 0) }));
 

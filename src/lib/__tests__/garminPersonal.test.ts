@@ -123,3 +123,19 @@ describe('Garmin Personal API — diagnóstico de formato do detalhe', () => {
     expect(describeDetailShape(null)).toEqual({ top: ['object'], summary: [], loadPaths: [] });
   });
 });
+
+import { extractDetailRpe } from '../../../supabase/functions/_shared/garmin-personal-map.ts';
+
+describe('Garmin Personal API — RPE do relógio (directWorkoutRpe)', () => {
+  it('converte a escala ×10 da Garmin para 1–10', () => {
+    expect(extractDetailRpe({ summaryDTO: { directWorkoutRpe: 70 } })).toBe(7);
+    expect(extractDetailRpe({ summaryDTO: { directWorkoutRpe: 100 } })).toBe(10);
+    expect(extractDetailRpe({ summaryDTO: { directWorkoutRpe: 5 } })).toBe(5);
+  });
+  it('sem RPE ou valor inválido -> null', () => {
+    expect(extractDetailRpe({ summaryDTO: {} })).toBeNull();
+    expect(extractDetailRpe({ summaryDTO: { directWorkoutRpe: 0 } })).toBeNull();
+    expect(extractDetailRpe({ summaryDTO: { directWorkoutRpe: 250 } })).toBeNull();
+    expect(extractDetailRpe(null)).toBeNull();
+  });
+});
