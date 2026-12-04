@@ -57,7 +57,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
       const since = new Date(Date.now() - 400 * 86_400_000);
       const [prof, acts, daily] = await Promise.all([
         supabase.from('profiles').select('id,full_name,phone_whatsapp,theme,max_hr,created_at').eq('id', session.user.id).single(),
-        fetchAll<Activity>('activities', ACT_COLS, 'start_time', since.toISOString(), 'start_time'),
+        // atividades: todo o histórico (visão anual do ritmo); métricas diárias: 400 dias bastam para as análises
+        fetchAll<Activity>('activities', ACT_COLS, 'start_time', '2000-01-01T00:00:00Z', 'start_time'),
         fetchAll<DailyMetric>('daily_metrics', DAILY_COLS, 'day', toDay(since), 'day'),
       ]);
       if (prof.error) throw prof.error;

@@ -163,44 +163,66 @@ export function analyzeTrainingEffect(activities: Activity[], asOf: string, vo2D
   return { points, buckets, hasData: points.length > 0, vo2Sessions30, suggestions };
 }
 
-// ─────────────── Evolução de ritmo mensal ───────────────
-export interface PaceMonth {
-  month: string;
+// ─────────────── Evolução de ritmo (diária, mensal, anual) ───────────────
+export type PaceGranularity = 'day' | 'month' | 'year';
+
+export interface PacePoint {
+  key: string; // YYYY-MM-DD, YYYY-MM ou YYYY
   label: string;
   km: number;
   runs: number;
-  pace: number | null; // s/km médio
-  aerobicPace: number | null; // s/km em corridas Z2 (FC 60–75%)
+  pace: number | null; // s/km médio (ponderado pela distância)
+  aerobicPace: number | null; // s/km em corridas Z2 (FC 60–75% da máx.)
   hr: number | null;
   efficiency: number | null; // m/min por bpm
 }
 
-export function analyzePace(activities: Activity[], maxHr: number, asOf: string, months = 8): PaceMonth[] {
-  const since = addDays(asOf, -31 * months);
-  const runs = activities.filter((a) => isRun(a.sport) && toDay(a.start_time) >= since && a.distance_m && a.duration_s && a.distance_m > 1000);
+/** Compatibilidade: série mensal. */
+export type PaceMonth = PacePoint & { month: string };
+
+const PACE_WINDOW: Record<PaceGranularity, { days: number | null; minRuns: number }> = {
+  day: { days: 60, minRuns: 1 }, // cada dia com corrida nos últimos 60 dias
+  month: { days: 366, minRuns: 3 }, // meses com menos de 3 corridas distorcem a média
+  year: { days: null, minRuns: 3 }, // todo o histórico carregado
+};
+
+function aggregatePace(key: string, label: string, rs: Activity[], maxHr: number): PacePoint {
+  const dist = rs.reduce((s, a) => s + a.distance_m!, 0);
+  const dur = rs.reduce((s, a) => s + a.duration_s!, 0);
+  const withHr = rs.filter((a) => a.avg_hr);
+  const hrDur = withHr.reduce((s, a) => s + a.duration_s!, 0);
+  const hr = hrDur ? withHr.reduce((s, a) => s + a.avg_hr! * a.duration_s!, 0) / hrDur : null;
+  const aer = withHr.filter((a) => a.avg_hr! / maxHr >= 0.6 && a.avg_hr! / maxHr < 0.75);
+  const aerDist = aer.reduce((s, a) => s + a.distance_m!, 0);
+  const aerDur = aer.reduce((s, a) => s + a.duration_s!, 0);
+  const hrDist = withHr.reduce((s, a) => s + a.distance_m!, 0);
+  return {
+    key, label,
+    km: round(dist / 1000, dist < 100_000 ? 1 : 0),
+    runs: rs.length,
+    pace: round(dur / (dist / 1000), 0),
+    aerobicPace: aerDist > 0 ? round(aerDur / (aerDist / 1000), 0) : null,
+    hr: hr ? round(hr, 0) : null,
+    efficiency: hr && hrDur ? round(hrDist / (hrDur / 60) / hr, 3) : null,
+  };
+}
+
+export function analyzePaceSeries(activities: Activity[], maxHr: number, asOf: string, gran: PaceGranularity): PacePoint[] {
+  const { days, minRuns } = PACE_WINDOW[gran];
+  const since = days == null ? '0000-00-00' : addDays(asOf, -days);
+  const keyOf = (d: string) => (gran === 'day' ? d : gran === 'month' ? monthKey(d) : d.slice(0, 4));
+  const labelOf = (k: string) => (gran === 'day' ? `${k.slice(8, 10)}/${k.slice(5, 7)}` : gran === 'month' ? monthLabel(k) : k);
   const by = new Map<string, Activity[]>();
-  for (const r of runs) by.set(monthKey(toDay(r.start_time)), [...(by.get(monthKey(toDay(r.start_time))) ?? []), r]);
-  // meses com menos de 3 corridas (ex.: mês corrente recém-iniciado) distorcem a média
-  return [...by.keys()].sort().filter((m) => by.get(m)!.length >= 3).map((m) => {
-    const rs = by.get(m)!;
-    const dist = rs.reduce((s, a) => s + a.distance_m!, 0);
-    const dur = rs.reduce((s, a) => s + a.duration_s!, 0);
-    const withHr = rs.filter((a) => a.avg_hr);
-    const hrDur = withHr.reduce((s, a) => s + a.duration_s!, 0);
-    const hr = hrDur ? withHr.reduce((s, a) => s + a.avg_hr! * a.duration_s!, 0) / hrDur : null;
-    const aer = withHr.filter((a) => a.avg_hr! / maxHr >= 0.6 && a.avg_hr! / maxHr < 0.75);
-    const aerDist = aer.reduce((s, a) => s + a.distance_m!, 0);
-    const aerDur = aer.reduce((s, a) => s + a.duration_s!, 0);
-    const hrDist = withHr.reduce((s, a) => s + a.distance_m!, 0);
-    return {
-      month: m,
-      label: monthLabel(m),
-      km: round(dist / 1000, 0),
-      runs: rs.length,
-      pace: round(dur / (dist / 1000), 0),
-      aerobicPace: aerDist > 0 ? round(aerDur / (aerDist / 1000), 0) : null,
-      hr: hr ? round(hr, 0) : null,
-      efficiency: hr && hrDur ? round(hrDist / (hrDur / 60) / hr, 3) : null,
-    };
-  });
+  for (const r of activities) {
+    const d = toDay(r.start_time);
+    if (!isRun(r.sport) || d < since || d > asOf || !r.distance_m || !r.duration_s || r.distance_m <= 1000) continue;
+    const k = keyOf(d);
+    by.set(k, [...(by.get(k) ?? []), r]);
+  }
+  return [...by.keys()].sort().filter((k) => by.get(k)!.length >= minRuns).map((k) => aggregatePace(k, labelOf(k), by.get(k)!, maxHr));
+}
+
+/** Série mensal (usada pela análise geral). */
+export function analyzePace(activities: Activity[], maxHr: number, asOf: string): PaceMonth[] {
+  return analyzePaceSeries(activities, maxHr, asOf, 'month').map((p) => ({ ...p, month: p.key }));
 }

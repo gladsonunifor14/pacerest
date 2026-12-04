@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ComposedChart, Line, LineChart, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Card, EmptyState, Legend, PageHead, Pill, Skeleton, Tip, axisProps, fmt } from '../components/ui';
 import { useData } from '../lib/data';
-import { ZONES, type ZoneRow } from '../lib/analytics/training';
+import { ZONES, analyzePaceSeries, type PaceGranularity, type PacePoint, type ZoneRow } from '../lib/analytics/training';
 import { formatPace } from '../lib/analytics/race';
 import { shortDay } from '../lib/analytics/util';
 
@@ -26,10 +26,136 @@ function ZoneBar({ row }: { row: ZoneRow }) {
   );
 }
 
+const GRAN: { v: PaceGranularity; label: string; sub: string }[] = [
+  { v: 'day', label: 'Diário', sub: 'Cada dia com corrida · últimos 60 dias' },
+  { v: 'month', label: 'Mensal', sub: 'Média do mês · últimos 12 meses (meses com 3+ corridas)' },
+  { v: 'year', label: 'Anual', sub: 'Média do ano · todo o histórico importado' },
+];
+
+/** Média móvel do ritmo nos últimos n pontos (suaviza a visão diária). */
+function movingAvg(pts: PacePoint[], n: number) {
+  return pts.map((_, i) => {
+    const w = pts.slice(Math.max(0, i - n + 1), i + 1).filter((p) => p.pace != null);
+    return w.length >= 3 ? Math.round(w.reduce((s, p) => s + p.pace!, 0) / w.length) : null;
+  });
+}
+
+function PaceCard() {
+  const { dataset, analysis, asOf } = useData();
+  const [gran, setGran] = useState<PaceGranularity>('month');
+  const pts = useMemo(() => analyzePaceSeries(dataset.activities, analysis.maxHr, asOf, gran), [dataset.activities, analysis.maxHr, asOf, gran]);
+  const data = useMemo(() => {
+    const ma = gran === 'day' ? movingAvg(pts, 7) : [];
+    return pts.map((p, i) => ({ ...p, ma: ma[i] ?? null }));
+  }, [pts, gran]);
+  const cfg = GRAN.find((g) => g.v === gran)!;
+  const first = pts[0], last = pts.at(-1);
+  // na visão diária compara a média móvel (o ritmo de um único dia varia muito)
+  const firstMa = gran === 'day' ? data.find((d) => d.ma != null) : undefined;
+  const lastPace = gran === 'day' ? data.at(-1)?.ma ?? last?.pace : last?.pace;
+  const firstPace = gran === 'day' ? firstMa?.ma ?? first?.pace : first?.pace;
+  const firstLabel = gran === 'day' ? firstMa?.label ?? first?.label : first?.label;
+  const diff = lastPace != null && firstPace != null && pts.length >= 2 ? lastPace - firstPace : null;
+  const lastAer = [...pts].reverse().find((p) => p.aerobicPace != null);
+  const lead = gran === 'day' ? 'var(--accent)' : 'var(--s1)';
+
+  return (
+    <Card
+      title="Evolução do ritmo"
+      subtitle={cfg.sub}
+      right={
+        <div className="segment" role="group" aria-label="Agrupar ritmo por">
+          {GRAN.map((g) => <button key={g.v} aria-pressed={gran === g.v} onClick={() => setGran(g.v)}>{g.label}</button>)}
+        </div>
+      }
+    >
+      {pts.length < (gran === 'year' ? 1 : 2) ? (
+        <p className="muted small">Corridas insuficientes para esta visão.</p>
+      ) : (
+        <>
+          <div className="hero">
+            <div>
+              <div className="big" style={{ fontSize: '1.8rem' }}>{formatPace(lastPace ?? 0)}<span className="unit">/km</span></div>
+              <div className="sub">{gran === 'day' ? 'média das últimas 7 corridas' : `ritmo médio · ${last!.label}`}</div>
+            </div>
+            {diff != null && (
+              <div>
+                <div className={`delta ${diff < 0 ? 'up' : diff > 0 ? 'down' : 'flat'}`} style={{ fontSize: '1.05rem' }}>
+                  {diff < 0 ? '▼ ' : diff > 0 ? '▲ ' : ''}{formatPace(Math.abs(diff))} /km
+                </div>
+                <div className="sub">{diff < 0 ? 'mais rápido' : diff > 0 ? 'mais lento' : 'estável'} desde {firstLabel}</div>
+              </div>
+            )}
+            {lastAer && (
+              <div>
+                <div className="big" style={{ fontSize: '1.8rem' }}>{formatPace(lastAer.aerobicPace!)}<span className="unit">/km</span></div>
+                <div className="sub">ritmo aeróbio (Z2) · {lastAer.label}</div>
+              </div>
+            )}
+          </div>
+          {gran === 'year' && pts.length === 1 && (
+            <p className="small muted" style={{ margin: '0 0 8px' }}>Por enquanto há corridas só de {last!.label}: {fmt(last!.km, 0)} km em {last!.runs} corridas. A comparação entre anos aparece quando houver o segundo ano.</p>
+          )}
+          <div className="chart lg">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: -8 }}>
+                <CartesianGrid stroke="var(--grid)" vertical={false} />
+                <XAxis dataKey="label" minTickGap={gran === 'day' ? 24 : 8} {...axisProps} />
+                <YAxis reversed domain={['dataMin - 10', 'dataMax + 10']} tickFormatter={(v) => formatPace(Number(v))} {...axisProps} />
+                <Tooltip
+                  cursor={{ stroke: 'var(--text-3)', strokeDasharray: '3 3' }}
+                  content={({ active, payload }) => {
+                    if (!active || !payload?.length) return null;
+                    const p = payload[0].payload as (typeof data)[number];
+                    const rows = [{ color: lead, name: gran === 'day' ? 'Ritmo do dia' : 'Ritmo médio', value: `${formatPace(p.pace ?? 0)} /km` }];
+                    if (gran === 'day' && p.ma) rows.push({ color: 'var(--accent)', name: 'Média 7 corridas', value: `${formatPace(p.ma)} /km` });
+                    rows.push({ color: 'var(--s3)', name: 'Ritmo aeróbio (Z2)', value: p.aerobicPace ? `${formatPace(p.aerobicPace)} /km` : '—' });
+                    rows.push({ color: 'var(--text-3)', name: 'FC média', value: p.hr ? `${p.hr} bpm` : '—' });
+                    return <Tip title={`${p.label} · ${fmt(p.km)} km em ${p.runs} corrida${p.runs > 1 ? 's' : ''}`} rows={rows} />;
+                  }}
+                />
+                {gran === 'day' ? (
+                  <>
+                    <Line dataKey="pace" stroke="none" dot={{ r: 3, fill: 'var(--text-3)', fillOpacity: 0.55, stroke: 'none' }} activeDot={{ r: 5 }} isAnimationActive={false} />
+                    <Line dataKey="aerobicPace" stroke="none" dot={{ r: 3.5, fill: 'var(--s3)', stroke: 'var(--surface)', strokeWidth: 1 }} isAnimationActive={false} />
+                    <Line dataKey="ma" stroke="var(--accent)" strokeWidth={2.5} dot={false} connectNulls isAnimationActive={false} />
+                  </>
+                ) : (
+                  <>
+                    <Line dataKey="pace" stroke={lead} strokeWidth={2} dot={{ r: 4, fill: lead, stroke: 'var(--surface)', strokeWidth: 2 }} isAnimationActive={false} />
+                    <Line dataKey="aerobicPace" stroke="var(--s3)" strokeWidth={2} connectNulls dot={{ r: 4, fill: 'var(--s3)', stroke: 'var(--surface)', strokeWidth: 2 }} isAnimationActive={false} />
+                  </>
+                )}
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+          <Legend items={gran === 'day'
+            ? [{ color: 'var(--text-3)', label: 'Ritmo do dia' }, { color: 'var(--accent)', label: 'Média das últimas 7 corridas', kind: 'line' }, { color: 'var(--s3)', label: 'Ritmo aeróbio (Z2)' }]
+            : [{ color: 'var(--s1)', label: 'Ritmo médio', kind: 'line' }, { color: 'var(--s3)', label: 'Ritmo aeróbio (Z2)', kind: 'line' }]} />
+          {pts.length >= 2 && last!.efficiency && first!.efficiency && gran !== 'day' && (
+            <p className="small muted" style={{ marginTop: 8 }}>
+              Eficiência (m/min por bpm) {last!.efficiency >= first!.efficiency ? 'subiu' : 'caiu'} {fmt(Math.abs((last!.efficiency / first!.efficiency - 1) * 100))}% desde {first!.label}: {last!.efficiency >= first!.efficiency ? 'você corre mais rápido com a mesma FC.' : 'mesma FC rendendo menos velocidade; cheque fadiga e calor.'}
+            </p>
+          )}
+          <details className="table-view">
+            <summary>Ver tabela</summary>
+            <div className="scroll-x">
+              <table>
+                <thead><tr><th>{gran === 'day' ? 'Dia' : gran === 'month' ? 'Mês' : 'Ano'}</th><th>km</th><th>Corridas</th><th>Ritmo</th><th>Ritmo Z2</th><th>FC</th></tr></thead>
+                <tbody>{[...pts].reverse().map((p) => <tr key={p.key}><td>{p.label}</td><td>{fmt(p.km)}</td><td>{p.runs}</td><td>{formatPace(p.pace ?? 0)}</td><td>{p.aerobicPace ? formatPace(p.aerobicPace) : '—'}</td><td>{p.hr ?? '—'}</td></tr>)}</tbody>
+              </table>
+            </div>
+          </details>
+        </>
+      )}
+    </Card>
+  );
+}
+
 export default function Training() {
   const { analysis, loading, isEmpty } = useData();
   const [range, setRange] = useState<30 | 60 | 120>(60);
-  const { load, zones, te, pace } = analysis;
+  const { load, zones, te } = analysis;
   const series = useMemo(() => load.series.slice(-range), [load.series, range]);
   const periods = load.periods.filter((p) => series.length && p.end >= series[0].day);
 
@@ -39,17 +165,19 @@ export default function Training() {
 
   return (
     <>
-      <PageHead
-        title="Treino"
-        subtitle="Carga, intensidade, efeito de treino e ritmo"
+      <PageHead title="Treino" subtitle="Ritmo, carga, intensidade e efeito de treino" />
+
+      <PaceCard />
+
+      <Card
+        title="Carga diária, aguda e crônica"
+        subtitle="Aguda = média exponencial 7 dias · Crônica = 28 dias"
         right={
-          <div className="segment" role="group" aria-label="Período">
+          <div className="segment" role="group" aria-label="Período da carga">
             {([30, 60, 120] as const).map((r) => <button key={r} aria-pressed={range === r} onClick={() => setRange(r)}>{r} dias</button>)}
           </div>
         }
-      />
-
-      <Card title="Carga diária, aguda e crônica" subtitle="Aguda = média exponencial 7 dias · Crônica = 28 dias">
+      >
         {cur && (
           <div className="hero">
             <div><div className="big" style={{ fontSize: '1.8rem' }}>{fmt(cur.acute, 0)}</div><div className="sub">carga aguda</div></div>
@@ -191,47 +319,6 @@ export default function Training() {
         )}
       </Card>
 
-      <Card title="Evolução de ritmo mensal" subtitle="Ritmo médio de todas as corridas e ritmo aeróbio (corridas em Z2)">
-        <div className="chart md">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={pace} margin={{ top: 8, right: 12, bottom: 0, left: -8 }}>
-              <CartesianGrid stroke="var(--grid)" vertical={false} />
-              <XAxis dataKey="label" {...axisProps} />
-              <YAxis reversed domain={['dataMin - 10', 'dataMax + 10']} tickFormatter={(v) => formatPace(Number(v))} {...axisProps} />
-              <Tooltip
-                cursor={{ stroke: 'var(--text-3)', strokeDasharray: '3 3' }}
-                content={({ active, payload }) => {
-                  if (!active || !payload?.length) return null;
-                  const p = payload[0].payload as (typeof pace)[number];
-                  return <Tip title={`${p.label} · ${p.km} km em ${p.runs} corridas`} rows={[
-                    { color: 'var(--s1)', name: 'Ritmo médio', value: `${formatPace(p.pace ?? 0)} /km` },
-                    { color: 'var(--s3)', name: 'Ritmo aeróbio (Z2)', value: p.aerobicPace ? `${formatPace(p.aerobicPace)} /km` : '—' },
-                    { color: 'var(--text-3)', name: 'FC média', value: p.hr ? `${p.hr} bpm` : '—' },
-                  ]} />;
-                }}
-              />
-              <Line dataKey="pace" stroke="var(--s1)" strokeWidth={2} dot={{ r: 4, fill: 'var(--s1)', stroke: 'var(--surface)', strokeWidth: 2 }} isAnimationActive={false} />
-              <Line dataKey="aerobicPace" stroke="var(--s3)" strokeWidth={2} connectNulls dot={{ r: 4, fill: 'var(--s3)', stroke: 'var(--surface)', strokeWidth: 2 }} isAnimationActive={false} />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
-        <Legend items={[{ color: 'var(--s1)', label: 'Ritmo médio', kind: 'line' }, { color: 'var(--s3)', label: 'Ritmo aeróbio (Z2)', kind: 'line' }]} />
-        {pace.length >= 2 && pace.at(-1)!.pace && pace[0].pace && (
-          <p className="small muted" style={{ marginTop: 8 }}>
-            {pace.at(-1)!.pace! < pace[0].pace! ? 'Ritmo médio melhorou' : 'Ritmo médio piorou'} {formatPace(Math.abs(pace[0].pace! - pace.at(-1)!.pace!))} /km desde {pace[0].label}
-            {pace.at(-1)!.efficiency && pace[0].efficiency ? `; eficiência (m/min por bpm) ${pace.at(-1)!.efficiency! >= pace[0].efficiency! ? 'subiu' : 'caiu'} ${fmt(Math.abs((pace.at(-1)!.efficiency! / pace[0].efficiency! - 1) * 100))}%.` : '.'}
-          </p>
-        )}
-        <details className="table-view">
-          <summary>Ver tabela</summary>
-          <div className="scroll-x">
-            <table>
-              <thead><tr><th>Mês</th><th>km</th><th>Corridas</th><th>Ritmo</th><th>Ritmo Z2</th><th>FC</th></tr></thead>
-              <tbody>{pace.map((p) => <tr key={p.month}><td>{p.label}</td><td>{p.km}</td><td>{p.runs}</td><td>{formatPace(p.pace ?? 0)}</td><td>{p.aerobicPace ? formatPace(p.aerobicPace) : '—'}</td><td>{p.hr ?? '—'}</td></tr>)}</tbody>
-            </table>
-          </div>
-        </details>
-      </Card>
     </>
   );
 }

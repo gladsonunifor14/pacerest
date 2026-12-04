@@ -7,6 +7,37 @@ import { shortDay } from '../lib/analytics/util';
 
 const SLEEP = { deep: '#262f8a', rem: '#6c76e8', light: '#c3c7f7' }; // rampa sequencial índigo (Rest): profundo → leve
 
+/** Média do período exibido (ignora dias sem dado). */
+function periodMean<T>(data: T[], pick: (d: T) => number | null | undefined): number | null {
+  const xs = data.map(pick).filter((x): x is number => x != null && isFinite(x));
+  return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+}
+
+/** Rótulo da média: acima da linha tracejada, alinhado à direita (o Recharts injeta o viewBox). */
+function MeanLabel({ viewBox, text }: { viewBox?: { x: number; y: number; width: number }; text: string }) {
+  if (!viewBox) return null;
+  return (
+    <text x={viewBox.x + viewBox.width - 2} y={viewBox.y - 5} textAnchor="end" fontSize={11} fontWeight={700}
+      fill="var(--text)" style={{ paintOrder: 'stroke', stroke: 'var(--surface)', strokeWidth: 4, strokeLinejoin: 'round' }}>
+      {text}
+    </text>
+  );
+}
+
+/** Linha tracejada da média do período, com o valor por cima, do lado direito. */
+function meanLine(value: number | null, color: string, text: string) {
+  if (value == null) return null;
+  return <ReferenceLine y={value} stroke={color} strokeWidth={1.5} strokeDasharray="6 4" ifOverflow="extendDomain" label={<MeanLabel text={text} />} />;
+}
+
+/** Referência fixa (meta/limite): linha fina contínua, para não confundir com a média tracejada.
+ *  O texto da referência fica na legenda abaixo do gráfico (dentro dele colidia com os dados). */
+function targetLine(y: number) {
+  return <ReferenceLine y={y} stroke="var(--text-3)" strokeOpacity={0.7} />;
+}
+
+const unitSuffix = (unit: string) => (!unit ? '' : unit === '%' ? '%' : ` ${unit}`);
+
 function BaselineNote({ b, unit, goodWhenUp = true }: { b: Baseline | null; unit: string; goodWhenUp?: boolean }) {
   if (!b) return <p className="tiny">Linha de base indisponível (mínimo de 7 dias).</p>;
   const diff = b.recent - b.mean;
@@ -24,25 +55,27 @@ function Mini({ title, data, k, color, unit, digits = 0, domain, refY, b, goodWh
   domain?: [number | string, number | string]; refY?: number; b: Baseline | null; goodWhenUp?: boolean;
 }) {
   const has = data.some((d) => d[k] != null);
+  const avg = periodMean(data, (d) => d[k] as number | null);
   return (
     <Card title={title}>
       {!has ? <p className="muted small">Sem dados no período.</p> : (
         <>
           <div className="chart sm">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={data} margin={{ top: 6, right: 6, bottom: 0, left: -24 }}>
+              <LineChart data={data} margin={{ top: 16, right: 6, bottom: 0, left: -24 }}>
                 <CartesianGrid stroke="var(--grid)" vertical={false} />
                 <XAxis dataKey="day" tickFormatter={shortDay} minTickGap={36} {...axisProps} />
                 <YAxis domain={domain ?? ['dataMin - 2', 'dataMax + 2']} tickFormatter={(v) => Number(v).toFixed(digits)} {...axisProps} />
-                {refY != null && <ReferenceLine y={refY} stroke="var(--text-3)" strokeDasharray="3 3" />}
-                {b && <ReferenceLine y={b.mean} stroke={color} strokeOpacity={0.4} strokeDasharray="2 3" />}
+                {refY != null && targetLine(refY)}
                 <Tooltip cursor={{ stroke: 'var(--text-3)', strokeDasharray: '3 3' }} content={({ active, payload, label }) =>
                   active && payload?.length ? <Tip title={shortDay(String(label))} rows={[{ color, name: title, value: `${fmt(payload[0].value as number, digits)} ${unit}` }]} /> : null} />
                 <Line dataKey={k as string} stroke={color} strokeWidth={2} dot={false} connectNulls isAnimationActive={false} />
+                {meanLine(avg, color, `média ${fmt(avg, digits)}${unitSuffix(unit)}`)}
               </LineChart>
             </ResponsiveContainer>
           </div>
           <BaselineNote b={b} unit={unit} goodWhenUp={goodWhenUp} />
+          <p className="tiny">Tracejada: média dos 30 dias{refY != null ? ` · linha contínua: referência de ${refY}${unitSuffix(unit)}` : ''}.</p>
         </>
       )}
     </Card>
@@ -78,17 +111,18 @@ export default function Recovery() {
       <Card title="Recuperação × carga" subtitle="Índice de recuperação (VFC, FC de repouso, sono e estresse vs. sua base) e carga aguda — mesmos dias">
         <div className="chart sm">
           <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={r.days} syncId="rl" margin={{ top: 6, right: 6, bottom: 0, left: -24 }}>
+            <ComposedChart data={r.days} syncId="rl" margin={{ top: 16, right: 6, bottom: 0, left: -24 }}>
               <CartesianGrid stroke="var(--grid)" vertical={false} />
               <XAxis dataKey="day" hide />
               <YAxis domain={[0, 100]} ticks={[0, 50, 100]} {...axisProps} />
-              <ReferenceLine y={50} stroke="var(--text-3)" strokeDasharray="3 3" />
+              {targetLine(50)}
               <Tooltip cursor={{ stroke: 'var(--text-3)', strokeDasharray: '3 3' }} content={({ active, payload, label }) => {
                 if (!active || !payload?.length) return null;
                 const p = payload[0].payload as RecoveryDay;
                 return <Tip title={shortDay(String(label))} rows={[{ color: 'var(--s3)', name: 'Índice de recuperação', value: fmt(p.recoveryIndex, 0) }, { color: 'var(--s2)', name: 'Carga aguda', value: fmt(p.acute, 0) }]} />;
               }} />
               <Line dataKey="recoveryIndex" stroke="var(--s3)" strokeWidth={2} dot={false} connectNulls isAnimationActive={false} />
+              {meanLine(periodMean(r.days, (d) => d.recoveryIndex), 'var(--s3)', `média ${fmt(periodMean(r.days, (d) => d.recoveryIndex), 0)}`)}
             </ComposedChart>
           </ResponsiveContainer>
         </div>
@@ -103,18 +137,18 @@ export default function Recovery() {
             </ComposedChart>
           </ResponsiveContainer>
         </div>
-        <Legend items={[{ color: 'var(--s3)', label: 'Índice de recuperação (50 = sua média)', kind: 'line' }, { color: 'var(--s2)', label: 'Carga aguda (7d)', kind: 'line' }]} />
+        <Legend items={[{ color: 'var(--s3)', label: 'Índice de recuperação', kind: 'line' }, { color: 'var(--s3)', label: 'Média dos 30 dias', kind: 'dash' }, { color: 'var(--text-3)', label: '50 = sua média de 60 dias', kind: 'line' }, { color: 'var(--s2)', label: 'Carga aguda (7d)', kind: 'line' }]} />
         <p className="tiny" style={{ marginTop: 6 }}>Quando a carga sobe e o índice cai abaixo de 50 por vários dias, o descanso não está acompanhando o treino.</p>
       </Card>
 
       <Card title="Sono" subtitle={`Média 7 dias: ${fmt(r.sleep.avgH)} h · profundo ${fmt(r.sleep.deepPct, 0)}% · REM ${fmt(r.sleep.remPct, 0)}%${r.sleep.score != null ? ` · pontuação ${r.sleep.score}` : ''}`}>
         <div className="chart md">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={r.days} margin={{ top: 6, right: 6, bottom: 0, left: -24 }} barCategoryGap="18%">
+            <BarChart data={r.days} margin={{ top: 16, right: 6, bottom: 0, left: -24 }} barCategoryGap="18%">
               <CartesianGrid stroke="var(--grid)" vertical={false} />
               <XAxis dataKey="day" tickFormatter={shortDay} minTickGap={36} {...axisProps} />
               <YAxis domain={[0, 10]} ticks={[0, 3, 6, 7, 9]} {...axisProps} />
-              <ReferenceLine y={7} stroke="var(--text-3)" strokeDasharray="3 3" label={{ value: '7 h', position: 'insideTopRight', fill: 'var(--text-3)', fontSize: 11 }} />
+              {targetLine(7)}
               <Tooltip cursor={{ fill: 'var(--surface-2)' }} content={({ active, payload, label }) => {
                 if (!active || !payload?.length) return null;
                 const p = payload[0].payload as RecoveryDay;
@@ -127,10 +161,11 @@ export default function Recovery() {
               <Bar dataKey="deepH" stackId="s" fill={SLEEP.deep} isAnimationActive={false} />
               <Bar dataKey="remH" stackId="s" fill={SLEEP.rem} isAnimationActive={false} />
               <Bar dataKey="lightH" stackId="s" fill={SLEEP.light} radius={[3, 3, 0, 0]} isAnimationActive={false} />
+              {meanLine(periodMean(r.days, (d) => d.sleepH), 'var(--text)', `média ${fmt(periodMean(r.days, (d) => d.sleepH))} h`)}
             </BarChart>
           </ResponsiveContainer>
         </div>
-        <Legend items={[{ color: SLEEP.deep, label: 'Profundo' }, { color: SLEEP.rem, label: 'REM' }, { color: SLEEP.light, label: 'Leve' }]} />
+        <Legend items={[{ color: SLEEP.deep, label: 'Profundo' }, { color: SLEEP.rem, label: 'REM' }, { color: SLEEP.light, label: 'Leve' }, { color: 'var(--text)', label: 'Média dos 30 dias', kind: 'dash' }, { color: 'var(--text-3)', label: 'Meta de 7 h', kind: 'line' }]} />
       </Card>
 
       <div className="grid grid-3 section">
@@ -139,7 +174,7 @@ export default function Recovery() {
             <>
               <div className="chart sm">
                 <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart data={r.days.map((d) => ({ ...d, band: d.hrvLo != null ? [d.hrvLo, d.hrvHi] : null }))} margin={{ top: 6, right: 6, bottom: 0, left: -24 }}>
+                  <ComposedChart data={r.days.map((d) => ({ ...d, band: d.hrvLo != null ? [d.hrvLo, d.hrvHi] : null }))} margin={{ top: 16, right: 6, bottom: 0, left: -24 }}>
                     <CartesianGrid stroke="var(--grid)" vertical={false} />
                     <XAxis dataKey="day" tickFormatter={shortDay} minTickGap={36} {...axisProps} />
                     <YAxis domain={['dataMin - 5', 'dataMax + 5']} {...axisProps} />
@@ -150,10 +185,12 @@ export default function Recovery() {
                     }} />
                     <Area dataKey="band" stroke="none" fill="var(--s1)" fillOpacity={0.14} isAnimationActive={false} connectNulls />
                     <Line dataKey="hrv" stroke="var(--s1)" strokeWidth={2} dot={false} connectNulls isAnimationActive={false} />
+                    {meanLine(periodMean(r.days, (d) => d.hrv), 'var(--s1)', `média ${fmt(periodMean(r.days, (d) => d.hrv), 0)} ms`)}
                   </ComposedChart>
                 </ResponsiveContainer>
               </div>
               <BaselineNote b={r.hrv} unit="ms" />
+              <p className="tiny">Tracejada: média dos 30 dias · faixa: sua variação normal (21 dias).</p>
             </>
           ) : <p className="muted small">Sem dados no período.</p>}
         </Card>
@@ -166,7 +203,7 @@ export default function Recovery() {
             <>
               <div className="chart sm">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={bb} margin={{ top: 6, right: 6, bottom: 0, left: -24 }} barCategoryGap="25%">
+                  <BarChart data={bb} margin={{ top: 16, right: 6, bottom: 0, left: -24 }} barCategoryGap="25%">
                     <CartesianGrid stroke="var(--grid)" vertical={false} />
                     <XAxis dataKey="day" tickFormatter={shortDay} minTickGap={36} {...axisProps} />
                     <YAxis domain={[0, 100]} ticks={[0, 50, 100]} {...axisProps} />
@@ -176,10 +213,12 @@ export default function Recovery() {
                       return <Tip title={shortDay(String(label))} rows={[{ color: 'var(--s3)', name: 'Máximo', value: fmt(p.bbHigh, 0) }, { color: 'var(--s3)', name: 'Mínimo', value: fmt(p.bbLow, 0) }]} />;
                     }} />
                     <Bar dataKey="bbRange" fill="var(--s3)" radius={[3, 3, 3, 3]} isAnimationActive={false} />
+                    {meanLine(periodMean(r.days, (d) => d.bbHigh), 'var(--text)', `média do pico ${fmt(periodMean(r.days, (d) => d.bbHigh), 0)}`)}
                   </BarChart>
                 </ResponsiveContainer>
               </div>
               <BaselineNote b={r.bbHigh} unit="(pico)" />
+              <p className="tiny">Barras: mínimo e máximo do dia · tracejada: média do pico nos 30 dias.</p>
             </>
           ) : <p className="muted small">Sem dados no período.</p>}
         </Card>

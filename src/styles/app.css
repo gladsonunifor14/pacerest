@@ -103,9 +103,12 @@ button { font: inherit; cursor: pointer; }
   padding: 16px; box-shadow: var(--shadow); min-width: 0;
 }
 .card + .card, .section + .section { margin-top: 12px; }
+/* dentro de grades o espaçamento vem do gap; a margem desalinhava o 1º cartão (VO2 no Início, 5 km em Provas) */
+.grid > .card, .grid > .card + .card { margin-top: 0; }
 .section { margin-top: 20px; }
 .section > h2 { margin-bottom: 10px; }
-.card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px; }
+.card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px 12px; margin-bottom: 10px; flex-wrap: wrap; }
+.card-head > .segment { flex-wrap: nowrap; }
 .card-head p { color: var(--text-3); font-size: 0.8rem; }
 .muted { color: var(--text-2); }
 .small { font-size: 0.82rem; }
