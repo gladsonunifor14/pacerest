@@ -116,3 +116,31 @@ describe('importação', () => {
     expect(r.daily[0].hrv_night_ms).toBe(61);
   });
 });
+
+import { analyzePaceSeries } from '../analytics/training';
+import type { Activity } from '../types';
+
+describe('evolução do ritmo (diária, mensal, anual)', () => {
+  const run = (day: string, km: number, paceS: number, hr = 140, sport = 'running'): Activity => ({
+    external_id: day + km, source: 'manual', start_time: `${day}T09:00:00Z`, sport, distance_m: km * 1000, duration_s: km * paceS,
+    avg_hr: hr, max_hr: null, elevation_gain_m: null, aerobic_te: null, anaerobic_te: null, training_load: null, vo2max: null, hr_zone_s: null,
+  });
+  const acts = [
+    run('2025-03-02', 10, 330), run('2025-03-09', 10, 330), run('2025-04-06', 10, 330),
+    run('2026-11-02', 10, 300), run('2026-11-02', 5, 360), run('2026-11-10', 10, 300), run('2026-11-20', 10, 300),
+    run('2026-11-21', 8, 0, 140, 'strength_training'), run('2026-11-22', 0.5, 300),
+  ];
+  it('diário: um ponto por dia com corrida nos últimos 60 dias, ritmo ponderado pela distância', () => {
+    const d = analyzePaceSeries(acts, 190, '2026-12-01', 'day');
+    expect(d.map((p) => p.key)).toEqual(['2026-11-02', '2026-11-10', '2026-11-20']); // ignora musculação e corrida < 1 km
+    expect(d[0].pace).toBe(320); // (10×300 + 5×360) / 15 km
+    expect(d[0].runs).toBe(2);
+  });
+  it('mensal: só meses com 3+ corridas, último ano', () => {
+    expect(analyzePaceSeries(acts, 190, '2026-12-01', 'month').map((p) => p.key)).toEqual(['2026-11']);
+  });
+  it('anual: todo o histórico, anos com 3+ corridas', () => {
+    const y = analyzePaceSeries(acts, 190, '2026-12-01', 'year');
+    expect(y.map((p) => [p.label, p.pace])).toEqual([['2025', 330], ['2026', 309]]);
+  });
+});
