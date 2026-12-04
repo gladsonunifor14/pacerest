@@ -181,7 +181,7 @@ export interface PacePoint {
 export type PaceMonth = PacePoint & { month: string };
 
 const PACE_WINDOW: Record<PaceGranularity, { days: number | null; minRuns: number }> = {
-  day: { days: 60, minRuns: 1 }, // cada dia com corrida nos últimos 60 dias
+  day: { days: null, minRuns: 1 }, // cada dia com corrida, todo o histórico importado
   month: { days: 366, minRuns: 3 }, // meses com menos de 3 corridas distorcem a média
   year: { days: null, minRuns: 3 }, // todo o histórico carregado
 };

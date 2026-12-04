@@ -27,7 +27,7 @@ function ZoneBar({ row }: { row: ZoneRow }) {
 }
 
 const GRAN: { v: PaceGranularity; label: string; sub: string }[] = [
-  { v: 'day', label: 'Diário', sub: 'Cada dia com corrida · últimos 60 dias' },
+  { v: 'day', label: 'Diário', sub: 'Cada dia com corrida · todo o histórico importado' },
   { v: 'month', label: 'Mensal', sub: 'Média do mês · últimos 12 meses (meses com 3+ corridas)' },
   { v: 'year', label: 'Anual', sub: 'Média do ano · todo o histórico importado' },
 ];
