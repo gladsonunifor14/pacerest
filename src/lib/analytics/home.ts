@@ -1,11 +1,12 @@
 // Cards da tela Início, previsões de prova com evolução e recomendações.
-import type { Activity, DailyMetric } from '../types';
-import type { LoadAnalysis } from './load';
-import type { RecoveryAnalysis } from './recovery';
-import type { ZoneAnalysis } from './training';
-import { RACES, predictRaceSeconds, type RaceKey } from './race';
-import { vo2At, vo2Observations, type Vo2Forecast } from './vo2';
-import { addDays, daysBetween, isRun, mean, round, toDay } from './util';
+import type { Activity, DailyMetric } from '../types.ts';
+import type { LoadAnalysis } from './load.ts';
+import type { RecoveryAnalysis } from './recovery.ts';
+import type { ZoneAnalysis } from './training.ts';
+import { RACES, predictRaceSeconds, type RaceKey } from './race.ts';
+import { vo2At, vo2Observations, type Vo2Forecast } from './vo2.ts';
+import { addDays, daysBetween, isRun, mean, round, toDay } from './util.ts';
+import type { SportSummary } from './sport.ts';
 
 export interface MetricCardData {
   value: number | null;
@@ -125,6 +126,7 @@ export function recommendations(
   recovery: RecoveryAnalysis,
   zones: ZoneAnalysis,
   forecast: Vo2Forecast,
+  sports: SportSummary[] = [],
 ): Recommendation[] {
   const out: Recommendation[] = [];
   const runs = activities.filter((a) => isRun(a.sport));
@@ -154,6 +156,22 @@ export function recommendations(
   if (zones.last30.minutes && zones.lowPct30 < 70) out.push({ kind: 'treino', level: 'warn', title: 'Treinos leves rápidos demais', text: `Só ${zones.lowPct30}% do tempo em Z1–Z2. Corra os dias fáceis em ritmo de conversa para ganhar base aeróbia.` });
   if (zones.last30.minutes && zones.highPct30 < 8) out.push({ kind: 'treino', level: 'info', title: 'Inclua estímulo de VO2máx', text: '1 sessão/semana de 4×4 min forte (90–95% FCmáx) com 3 min de trote.' });
   if (forecast.delta30 != null && forecast.delta30 > 0.3) out.push({ kind: 'treino', level: 'good', title: `VO2máx em alta (+${forecast.delta30} previsto em 30 dias)`, text: 'Mantenha a consistência e a distribuição atual de intensidade.' });
+
+  // ── Multiesporte
+  const by = (k: string) => sports.find((x) => x.key === k);
+  const strength = by('strength'), run = by('run');
+  const totalSessions = sports.reduce((n, x) => n + x.sessions, 0);
+  if (run && run.sessions >= 4 && (!strength || strength.sessions < 4)) {
+    out.push({ kind: 'treino', level: 'info', title: 'Pouca musculação para quem corre', text: `${strength?.sessions ?? 0} sessão(ões) de força em 30 dias. Duas por semana (agachamento, levantamento terra, panturrilha, core) reduzem o risco de lesão e melhoram a economia de corrida.` });
+  }
+  const cross = sports.filter((x) => x.key === 'bike' || x.key === 'swim').reduce((n, x) => n + x.loadShare, 0);
+  if (run && cross >= 15 && (load.current?.acwr ?? 0) > 1.3) {
+    out.push({ kind: 'treino', level: 'info', title: 'Cross-training também conta na carga', text: `Ciclismo e natação somam ${cross}% da sua carga do mês. Eles poupam o impacto, mas cansam o sistema cardiovascular: considere-os ao planejar os treinos fortes de corrida.` });
+  }
+  const known = sports.reduce((n, x) => n + x.rpeKnown, 0);
+  if (totalSessions >= 5 && known / totalSessions < 0.5) {
+    out.push({ kind: 'treino', level: 'info', title: 'Registre o esforço percebido (RPE)', text: `Só ${known} de ${totalSessions} treinos do mês têm RPE; nos outros a carga é estimada pela FC. Avalie o esforço de 1 a 10 no relógio ao salvar a atividade, ou no PaceRest em Treino → Esforço percebido.` });
+  }
 
   // ── Descanso
   if (recovery.verdict.level === 'bad' || recovery.verdict.level === 'caution') {

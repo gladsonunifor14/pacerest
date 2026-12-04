@@ -8,6 +8,7 @@ import { useTheme } from '../lib/theme';
 import type { ThemePref } from '../lib/types';
 import { normalizePhone } from './Auth';
 import GarminPersonalCard from '../components/GarminPersonalCard';
+import WeeklyReportCard from '../components/WeeklyReportCard';
 
 const THEMES: { v: ThemePref; label: string }[] = [
   { v: 'light', label: 'Claro' },
@@ -54,7 +55,7 @@ export default function Profile() {
     if (!e164) return setMsg({ ok: false, text: 'Celular inválido.' });
     if (hr != null && (!Number.isInteger(hr) || hr < 120 || hr > 230)) return setMsg({ ok: false, text: 'FC máxima deve estar entre 120 e 230 bpm.' });
     if (demo || !supabase || !profile) return setMsg({ ok: false, text: 'Indisponível no modo demonstração.' });
-    const { data, error } = await supabase.from('profiles').update({ full_name: name.trim(), phone_whatsapp: e164, max_hr: hr }).eq('id', profile.id).select('id,full_name,phone_whatsapp,theme,max_hr,created_at').single();
+    const { data, error } = await supabase.from('profiles').update({ full_name: name.trim(), phone_whatsapp: e164, max_hr: hr }).eq('id', profile.id).select('id,full_name,phone_whatsapp,theme,max_hr,created_at,report_email').single();
     if (error) return setMsg({ ok: false, text: 'Não foi possível salvar.' });
     setProfile(data);
     setEditing(false);
@@ -115,6 +116,8 @@ export default function Profile() {
       </Card>
 
       <GarminPersonalCard demo={demo} />
+
+      <WeeklyReportCard demo={demo} />
 
       <Card title="Privacidade">
         <div className="row"><Link to="/termos"><span>Termos de Uso</span><span aria-hidden>›</span></Link></div>

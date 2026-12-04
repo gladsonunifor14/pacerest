@@ -1,6 +1,6 @@
 // Zonas de FC, efeito de treino e evolução de ritmo.
-import type { Activity } from '../types';
-import { addDays, isRun, mean, median, monthKey, monthLabel, round, toDay } from './util';
+import type { Activity } from '../types.ts';
+import { addDays, isRun, mean, median, monthKey, monthLabel, round, toDay } from './util.ts';
 
 export const ZONES = ['Z1', 'Z2', 'Z3', 'Z4', 'Z5'] as const;
 /** limites inferiores em % da FCmáx */

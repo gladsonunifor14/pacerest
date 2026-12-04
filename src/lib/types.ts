@@ -13,6 +13,8 @@ export interface Activity {
   training_load: number | null;
   vo2max: number | null;
   hr_zone_s: number[] | null; // Z1..Z5 em segundos
+  rpe?: number | null; // esforço percebido 1–10 (escala CR10)
+  rpe_source?: 'garmin' | 'manual' | null;
 }
 
 export interface DailyMetric {
@@ -40,6 +42,7 @@ export interface Profile {
   theme: ThemePref;
   max_hr: number | null;
   created_at: string;
+  report_email?: boolean;
 }
 
 export type ThemePref = 'light' | 'dark' | 'system';

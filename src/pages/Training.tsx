@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ComposedChart, Line, LineChart, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Card, EmptyState, Legend, PageHead, Pill, Skeleton, Tip, axisProps, fmt } from '../components/ui';
 import { useData } from '../lib/data';
+import { SPORTS, RPE_SCALE, recentForRpe, sportLabel } from '../lib/analytics/sport';
 import { ZONES, analyzePaceSeries, type PaceGranularity, type PacePoint, type ZoneRow } from '../lib/analytics/training';
 import { formatPace } from '../lib/analytics/race';
 import { shortDay } from '../lib/analytics/util';
@@ -152,6 +153,80 @@ function PaceCard() {
   );
 }
 
+const hmin = (s: number | null) => { const m = Math.round((s ?? 0) / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`; };
+
+/** Carga semanal empilhada por esporte (últimas 8 semanas). */
+function SportLoadCard() {
+  const { analysis } = useData();
+  const weeks = analysis.weeklySport;
+  const used = SPORTS.filter((sp) => weeks.some((w) => w[sp.key] > 0));
+  if (!used.length) return null;
+  const cur = weeks.at(-1)!, prev = weeks.at(-2);
+  const change = prev && prev.total ? Math.round((cur.total / prev.total - 1) * 100) : null;
+  return (
+    <Card title="Carga semanal por esporte" subtitle="Segunda a domingo · carga = RPE × minutos (UA)">
+      <div className="hero">
+        <div><div className="big" style={{ fontSize: '1.8rem' }}>{fmt(prev?.total ?? 0, 0)}<span className="unit">UA</span></div><div className="sub">semana passada</div></div>
+        <div><div className="big" style={{ fontSize: '1.8rem' }}>{fmt(cur.total, 0)}<span className="unit">UA</span></div><div className="sub">semana atual (em andamento)</div></div>
+        {change != null && prev && <div><div className={`delta ${Math.abs(change) > 30 ? 'down' : 'flat'}`} style={{ fontSize: '1.05rem' }}>{change > 0 ? '+' : ''}{change}%</div><div className="sub">atual vs passada</div></div>}
+      </div>
+      <div className="chart md">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={weeks} margin={{ top: 8, right: 8, bottom: 0, left: -12 }} barCategoryGap="22%">
+            <CartesianGrid stroke="var(--grid)" vertical={false} />
+            <XAxis dataKey="label" {...axisProps} />
+            <YAxis {...axisProps} />
+            <Tooltip cursor={{ fill: 'var(--surface-2)' }} content={({ active, payload }) => {
+              if (!active || !payload?.length) return null;
+              const w = payload[0].payload as (typeof weeks)[number];
+              return <Tip title={`Semana de ${w.label} · ${fmt(w.total, 0)} UA`} rows={used.filter((sp) => w[sp.key] > 0).map((sp) => ({ color: sp.color, name: sp.label, value: `${fmt(w[sp.key], 0)} UA` }))} />;
+            }} />
+            {used.map((sp, i) => <Bar key={sp.key} dataKey={sp.key} stackId="w" fill={sp.color} stroke="var(--surface)" strokeWidth={1} radius={i === used.length - 1 ? [3, 3, 0, 0] : 0} isAnimationActive={false} />)}
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+      <Legend items={used.map((sp) => ({ color: sp.color, label: sp.label }))} />
+    </Card>
+  );
+}
+
+/** Registrar ou corrigir o RPE dos treinos recentes. */
+function RpeCard() {
+  const { dataset, analysis, asOf, setRpe } = useData();
+  const [saving, setSaving] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const rows = recentForRpe(dataset.activities, asOf, analysis.maxHr, analysis.restHr);
+  if (!rows.length) return null;
+  const missing = rows.filter((r) => r.estimated).length;
+  async function change(id: string, v: string) {
+    setErr(null); setSaving(id);
+    try { await setRpe(id, v ? Number(v) : null); } catch { setErr('Não foi possível salvar o RPE. Tente novamente.'); } finally { setSaving(null); }
+  }
+  return (
+    <Card title="Esforço percebido (RPE)" subtitle="Treinos dos últimos 14 dias · mesma escala do relógio: 1 muito leve … 10 máximo"
+      right={missing ? <Pill level="info">{missing} estimado{missing > 1 ? 's' : ''} pela FC</Pill> : <Pill level="good">Todos informados</Pill>}>
+      {err && <div className="form-error" role="alert">{err}</div>}
+      {rows.map(({ a, cat, rpe, estimated, load }) => {
+        const color = SPORTS.find((x) => x.key === cat)!.color;
+        return (
+          <div className="rpe-row" key={a.external_id}>
+            <div>
+              <div className="what"><i style={{ background: color }} />{sportLabel(cat)} · {shortDay(a.start_time.slice(0, 10))}</div>
+              <div className="tiny">{hmin(a.duration_s)}{a.distance_m ? ` · ${fmt(a.distance_m / 1000, 1)} km` : ''} · carga {load} UA{a.rpe_source === 'manual' ? ' · RPE seu' : !estimated ? ' · RPE do relógio' : ''}</div>
+            </div>
+            <select aria-label={`RPE do treino de ${sportLabel(cat)} em ${shortDay(a.start_time.slice(0, 10))}`} className={estimated ? 'est' : ''}
+              value={estimated ? '' : String(a.rpe)} disabled={saving === a.external_id} onChange={(e) => change(a.external_id, e.target.value)}>
+              <option value="">{`Estimado (${fmt(rpe)})`}</option>
+              {RPE_SCALE.slice(1).map((label, i) => <option key={i + 1} value={i + 1}>{`${i + 1} · ${label}`}</option>)}
+            </select>
+          </div>
+        );
+      })}
+      <p className="tiny" style={{ marginTop: 8 }}>O RPE que você informa no relógio ao salvar a atividade é importado da Garmin. Aqui você pode corrigir ou preencher; sem RPE, o app estima pela frequência cardíaca.</p>
+    </Card>
+  );
+}
+
 export default function Training() {
   const { analysis, loading, isEmpty } = useData();
   const [range, setRange] = useState<30 | 60 | 120>(60);
@@ -168,10 +243,12 @@ export default function Training() {
       <PageHead title="Treino" subtitle="Ritmo, carga, intensidade e efeito de treino" />
 
       <PaceCard />
+      <SportLoadCard />
+      <RpeCard />
 
       <Card
         title="Carga diária, aguda e crônica"
-        subtitle="Aguda = média exponencial 7 dias · Crônica = 28 dias"
+        subtitle="Todos os esportes · carga = RPE × minutos (UA) · aguda = média exp. 7 dias · crônica = 28 dias"
         right={
           <div className="segment" role="group" aria-label="Período da carga">
             {([30, 60, 120] as const).map((r) => <button key={r} aria-pressed={range === r} onClick={() => setRange(r)}>{r} dias</button>)}
@@ -200,7 +277,7 @@ export default function Training() {
                   if (!active || !payload?.length) return null;
                   const p = payload[0].payload as (typeof series)[number];
                   return <Tip title={shortDay(String(label))} rows={[
-                    { color: 'var(--text-3)', name: 'Carga do dia', value: fmt(p.load, 0) },
+                    { color: 'var(--text-3)', name: 'Carga do dia', value: `${fmt(p.load, 0)} UA` },
                     { color: 'var(--s2)', name: 'Aguda (7d)', value: fmt(p.acute, 0) },
                     { color: 'var(--s1)', name: 'Crônica (28d)', value: fmt(p.chronic, 0) },
                   ]} />;

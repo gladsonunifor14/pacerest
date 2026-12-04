@@ -16,9 +16,11 @@ interface DataState {
   isEmpty: boolean;
   reload: () => Promise<void>;
   setProfile: (p: Profile) => void;
+  /** Define o RPE (1–10) de uma atividade; null volta à estimativa pela FC. */
+  setRpe: (externalId: string, rpe: number | null) => Promise<void>;
 }
 
-const ACT_COLS = 'external_id,source,start_time,sport,distance_m,duration_s,avg_hr,max_hr,elevation_gain_m,aerobic_te,anaerobic_te,training_load,vo2max,hr_zone_s';
+const ACT_COLS = 'external_id,source,start_time,sport,distance_m,duration_s,avg_hr,max_hr,elevation_gain_m,aerobic_te,anaerobic_te,training_load,vo2max,hr_zone_s,rpe,rpe_source';
 const DAILY_COLS = 'day,vo2max,hrv_night_ms,resting_hr,sleep_seconds,deep_sleep_seconds,rem_sleep_seconds,light_sleep_seconds,awake_seconds,sleep_score,spo2_avg,respiration_avg,stress_avg,body_battery_high,body_battery_low';
 
 /** Busca paginada (o PostgREST limita a 1000 linhas por requisição). */
@@ -56,7 +58,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     try {
       const since = new Date(Date.now() - 400 * 86_400_000);
       const [prof, acts, daily] = await Promise.all([
-        supabase.from('profiles').select('id,full_name,phone_whatsapp,theme,max_hr,created_at').eq('id', session.user.id).single(),
+        supabase.from('profiles').select('id,full_name,phone_whatsapp,theme,max_hr,created_at,report_email').eq('id', session.user.id).single(),
         // atividades: todo o histórico (visão anual do ritmo); métricas diárias: 400 dias bastam para as análises
         fetchAll<Activity>('activities', ACT_COLS, 'start_time', '2000-01-01T00:00:00Z', 'start_time'),
         fetchAll<DailyMetric>('daily_metrics', DAILY_COLS, 'day', toDay(since), 'day'),
@@ -75,8 +77,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
   useEffect(() => { void reload(); }, [reload]);
 
   const analysis = useMemo(() => analyze(dataset, asOf), [dataset, asOf]);
+
+  const setRpe = useCallback(async (externalId: string, rpe: number | null) => {
+    const patch = { rpe, rpe_source: rpe == null ? null : ('manual' as const) };
+    if (!demo && supabase && session) {
+      const { error } = await supabase.from('activities').update(patch).eq('external_id', externalId);
+      if (error) throw error;
+    }
+    setDataset((d) => ({ ...d, activities: d.activities.map((a) => (a.external_id === externalId ? { ...a, ...patch } : a)) }));
+  }, [demo, session]);
   const value: DataState = {
-    loading, error, dataset, profile, analysis, asOf, reload, setProfile,
+    loading, error, dataset, profile, analysis, asOf, reload, setProfile, setRpe,
     isEmpty: dataset.activities.length === 0 && dataset.daily.length === 0,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

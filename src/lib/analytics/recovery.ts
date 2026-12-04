@@ -1,7 +1,7 @@
 // Recuperação: sono, VFC, FC de repouso, SpO2, respiração, estresse e Body Battery versus carga.
-import type { DailyMetric } from '../types';
-import type { LoadAnalysis } from './load';
-import { addDays, mean, round, sd } from './util';
+import type { DailyMetric } from '../types.ts';
+import type { LoadAnalysis } from './load.ts';
+import { addDays, mean, round, sd } from './util.ts';
 
 export interface Baseline { mean: number; sd: number; recent: number; z: number; deltaPct: number }
 

@@ -65,9 +65,24 @@ export function demoDataset(asOf = toDay(new Date())): Dataset {
         training_load: Math.round((dur / 60) * hrr * 0.64 * Math.exp(1.92 * hrr) * 1.05),
         vo2max: plan.type.includes('running') ? Math.round(vo2 * 10) / 10 : null,
         hr_zone_s: zones.map(Math.round),
+        // ~70% dos treinos com RPE informado no relógio (o resto é estimado pela FC)
+        rpe: r() < 0.7 ? Math.min(10, Math.max(1, Math.round(plan.hrPct * 11 - 2 + (r() - 0.5) * 2))) : null,
+        rpe_source: null,
       });
       acuteStress = plan.hrPct > 0.8 ? 1 : 0.4;
     }
+    // Multiesporte: musculação (seg/qui à noite) e natação (sábado)
+    const extra = (type: string, min: number, hrPct: number, rpe: number | null, meters: number | null) => {
+      const dur = min * 60 * (0.9 + r() * 0.2);
+      activities.push({
+        external_id: `demo-${type}-${day}`, source: 'manual', start_time: new Date(day + 'T19:00:00').toISOString(), sport: type,
+        distance_m: meters, duration_s: Math.round(dur), avg_hr: Math.round(maxHr * hrPct), max_hr: Math.round(maxHr * (hrPct + 0.12)),
+        elevation_gain_m: null, aerobic_te: 2 + r(), anaerobic_te: type === 'strength_training' ? 1.5 + r() : 0.3,
+        training_load: null, vo2max: null, hr_zone_s: null, rpe, rpe_source: null,
+      });
+    };
+    if (!inBreak && (dow === 1 || dow === 4) && r() > 0.15) extra('strength_training', 50, 0.58, r() < 0.8 ? 6 + Math.round(r() * 2) : null, null);
+    if (!inBreak && dow === 6 && r() > 0.3) extra('lap_swimming', 45, 0.7, r() < 0.8 ? 5 : null, Math.round(1800 + r() * 700));
     const postShock = i >= 150 && i < 156 ? 0.8 : 0;
     const fatigue = (shock ? 1.6 : 0) + postShock + acuteStress * 0.5;
     const sleep = n(shock ? 6.6 : 7.3, 0.5) * 3600;

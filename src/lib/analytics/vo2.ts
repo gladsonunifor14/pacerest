@@ -3,8 +3,8 @@
 //   (T) tendência linear do VO2máx no tempo (OLS, 60 dias) com intervalo de predição de 95%;
 //   (E) regressão VO2máx ~ eficiência aeróbia (velocidade/FC) semanal, com a eficiência projetada pela sua tendência.
 // A inclinação final é amortecida (limite fisiológico) e o intervalo considera a incerteza dos dois modelos.
-import type { Activity, DailyMetric } from '../types';
-import { addDays, clamp, daysBetween, isRun, linearFit, mean, pearson, round, toDay } from './util';
+import type { Activity, DailyMetric } from '../types.ts';
+import { addDays, clamp, daysBetween, isRun, linearFit, mean, pearson, round, toDay } from './util.ts';
 
 export interface Vo2Point {
   day: string;
