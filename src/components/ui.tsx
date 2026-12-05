@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Line, LineChart, ResponsiveContainer, YAxis } from 'recharts';
 import { IconAlert, IconCheck, IconInfo, IconLogo, IconUpload } from './Icons';
+import { METRICS, type MetricId } from '../lib/metrics-info';
+import { useMetricTip } from '../lib/onboarding';
 
 export function Brand() {
   return <span className="brand"><IconLogo className="brand-mark" /><span>Pace<em>Rest</em></span></span>;
@@ -19,15 +21,47 @@ export function PageHead({ title, subtitle, right }: { title: string; subtitle?:
   );
 }
 
-export function Card({ title, subtitle, right, children, className = '' }: { title?: string; subtitle?: string; right?: ReactNode; children: ReactNode; className?: string }) {
+type Tip = ReturnType<typeof useMetricTip>;
+
+/** Botão "i" que abre a explicação da métrica. */
+export function InfoButton({ tip, title }: { tip: Tip; title: string }) {
+  if (!tip.enabled) return null;
+  return (
+    <button type="button" className={`info-btn ${tip.open ? 'on' : ''}`} onClick={tip.toggle} aria-expanded={tip.open} aria-label={`O que é ${title}?`} title={`O que é ${title}?`}>
+      <IconInfo width={16} height={16} />
+    </button>
+  );
+}
+
+/** Explicação da métrica: o que é, como calculamos e como ler. Na primeira vez aparece aberta. */
+export function InfoPanel({ id, tip }: { id?: MetricId; tip: Tip }) {
+  if (!id || !tip.open) return null;
+  const m = METRICS[id];
+  return (
+    <div className="info-panel" role="note" aria-label={`Sobre ${m.title}`}>
+      {tip.firstUse && <span className="info-new">Primeira vez aqui · {m.title}</span>}
+      <p><strong>O que é.</strong> {m.what}</p>
+      <p><strong>Como calculamos.</strong> {m.how}</p>
+      <p><strong>Como ler.</strong> {m.read}</p>
+      <div className="info-actions">
+        <button type="button" className="btn" onClick={tip.dismiss}>Entendi</button>
+        {tip.firstUse && <button type="button" className="btn link" onClick={tip.skipAll}>Pular todas as explicações</button>}
+      </div>
+    </div>
+  );
+}
+
+export function Card({ title, subtitle, right, children, className = '', info }: { title?: string; subtitle?: string; right?: ReactNode; children: ReactNode; className?: string; info?: MetricId }) {
+  const tip = useMetricTip(info);
   return (
     <section className={`card ${className}`}>
-      {(title || right) && (
+      {(title || right || info) && (
         <div className="card-head">
           <div>{title && <h2>{title}</h2>}{subtitle && <p>{subtitle}</p>}</div>
-          {right}
+          {(right || info) && <div className="card-head-right">{right}<InfoButton tip={tip} title={info ? METRICS[info].title : ''} /></div>}
         </div>
       )}
+      <InfoPanel id={info} tip={tip} />
       {children}
     </section>
   );

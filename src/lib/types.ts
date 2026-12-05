@@ -43,6 +43,8 @@ export interface Profile {
   max_hr: number | null;
   created_at: string;
   report_email?: boolean;
+  onboarding_completed_at?: string | null;
+  seen_tips?: string[];
 }
 
 export type ThemePref = 'light' | 'dark' | 'system';

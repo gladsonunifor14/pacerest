@@ -1,5 +1,19 @@
 import { Area, ComposedChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Card, EmptyState, Legend, PageHead, Pill, Skeleton, Tip, axisProps, fmt } from '../components/ui';
+import { Card, EmptyState, InfoButton, InfoPanel, Legend, PageHead, Pill, Skeleton, Tip, axisProps, fmt } from '../components/ui';
+import { useMetricTip } from '../lib/onboarding';
+
+function RacesHead() {
+  const tip = useMetricTip('races');
+  return (
+    <>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+        <h2>Previsão de provas</h2>
+        <InfoButton tip={tip} title="previsões de prova" />
+      </div>
+      <InfoPanel id="races" tip={tip} />
+    </>
+  );
+}
 import { useData } from '../lib/data';
 import { formatDuration, formatPace } from '../lib/analytics/race';
 import { shortDay } from '../lib/analytics/util';
@@ -22,7 +36,7 @@ export default function Races() {
     <>
       <PageHead title="Provas" subtitle="Previsão de VO2máx e tempos de prova para os próximos 30 dias" />
 
-      <Card title="VO2máx — previsão 30 dias" subtitle="Tendência estatística + correlação com ritmo e FC" right={<Pill level={vo2.confidence === 'alta' ? 'good' : vo2.confidence === 'média' ? 'info' : 'warn'}>Confiança {vo2.confidence}</Pill>}>
+      <Card info="vo2Forecast" title="VO2máx — previsão 30 dias" subtitle="Tendência estatística + correlação com ritmo e FC" right={<Pill level={vo2.confidence === 'alta' ? 'good' : vo2.confidence === 'média' ? 'info' : 'warn'}>Confiança {vo2.confidence}</Pill>}>
         {vo2.note ? <p className="muted">{vo2.note}</p> : (
           <>
             <div className="hero">
@@ -68,7 +82,7 @@ export default function Races() {
       </Card>
 
       <div className="section">
-        <h2>Previsão de provas</h2>
+        <RacesHead />
         <p className="tiny" style={{ margin: '-6px 0 10px' }}>
           VDOT de Jack Daniels {raceInfo.effort
             ? `combinando o VO2máx do relógio (${fmt(raceInfo.vo2)}) com seu melhor esforço forte dos últimos 90 dias (${fmt(raceInfo.effort.km)} km em ${formatDuration(raceInfo.effort.seconds)} em ${shortDay(raceInfo.effort.day)}, VDOT ${fmt(raceInfo.effort.vdot)})`

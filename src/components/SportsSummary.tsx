@@ -17,7 +17,7 @@ export default function SportsSummary({ sports }: { sports: SportSummary[] }) {
   const shown = sports.filter((s) => s.sessions > 0);
   if (!shown.length) return null;
   return (
-    <Card title="Esportes" subtitle="Últimos 30 dias · carga = esforço percebido (RPE) × duração">
+    <Card info="sports" title="Esportes" subtitle="Últimos 30 dias · carga = esforço percebido (RPE) × duração">
       <div className="sport-share" role="img" aria-label={shown.map((s) => `${s.label} ${s.loadShare}% da carga`).join(', ')}>
         {shown.map((s) => <div key={s.key} style={{ width: `${s.loadShare}%`, background: SPORTS.find((x) => x.key === s.key)!.color }} title={`${s.label}: ${s.loadShare}%`} />)}
       </div>

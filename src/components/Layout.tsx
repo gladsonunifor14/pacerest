@@ -1,4 +1,4 @@
-import { NavLink, Outlet, Link } from 'react-router-dom';
+import { NavLink, Navigate, Outlet, Link, useLocation } from 'react-router-dom';
 import { IconBolt, IconFlag, IconHome, IconMoon, IconUpload, IconUser } from './Icons';
 import { Brand } from './ui';
 import { useAuth } from '../lib/auth';
@@ -14,7 +14,12 @@ const NAV = [
 
 export default function Layout() {
   const { demo } = useAuth();
-  const { error, reload } = useData();
+  const { error, reload, profile, loading } = useData();
+  const loc = useLocation();
+  // Primeiro acesso: abre o tour uma vez por sessão (quem sai do tour para importar não é puxado de volta).
+  let shown = true;
+  try { shown = sessionStorage.getItem('pacerest-onboarding-shown') === '1'; } catch { /* ignore */ }
+  if (!loading && profile && !profile.onboarding_completed_at && !shown && loc.pathname === '/inicio') return <Navigate to="/boas-vindas" replace />;
   return (
     <>
       <div className="shell">

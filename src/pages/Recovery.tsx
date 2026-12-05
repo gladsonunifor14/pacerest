@@ -3,6 +3,7 @@ import { Card, EmptyState, Legend, PageHead, Skeleton, Tip, axisProps, fmt } fro
 import { IconAlert, IconCheck, IconInfo } from '../components/Icons';
 import { useData } from '../lib/data';
 import type { Baseline, RecoveryDay } from '../lib/analytics/recovery';
+import type { MetricId } from '../lib/metrics-info';
 import { shortDay } from '../lib/analytics/util';
 
 const SLEEP = { deep: '#262f8a', rem: '#6c76e8', light: '#c3c7f7' }; // rampa sequencial índigo (Rest): profundo → leve
@@ -50,14 +51,14 @@ function BaselineNote({ b, unit, goodWhenUp = true }: { b: Baseline | null; unit
   );
 }
 
-function Mini({ title, data, k, color, unit, digits = 0, domain, refY, b, goodWhenUp }: {
-  title: string; data: RecoveryDay[]; k: keyof RecoveryDay; color: string; unit: string; digits?: number;
+function Mini({ info, title, data, k, color, unit, digits = 0, domain, refY, b, goodWhenUp }: {
+  info?: MetricId; title: string; data: RecoveryDay[]; k: keyof RecoveryDay; color: string; unit: string; digits?: number;
   domain?: [number | string, number | string]; refY?: number; b: Baseline | null; goodWhenUp?: boolean;
 }) {
   const has = data.some((d) => d[k] != null);
   const avg = periodMean(data, (d) => d[k] as number | null);
   return (
-    <Card title={title}>
+    <Card info={info} title={title}>
       {!has ? <p className="muted small">Sem dados no período.</p> : (
         <>
           <div className="chart sm">
@@ -108,7 +109,7 @@ export default function Recovery() {
         </Card>
       )}
 
-      <Card title="Recuperação × carga" subtitle="Índice de recuperação (VFC, FC de repouso, sono e estresse vs. sua base) e carga aguda — mesmos dias">
+      <Card info="recovery" title="Recuperação × carga" subtitle="Índice de recuperação (VFC, FC de repouso, sono e estresse vs. sua base) e carga aguda — mesmos dias">
         <div className="chart sm">
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={r.days} syncId="rl" margin={{ top: 16, right: 6, bottom: 0, left: -24 }}>
@@ -141,7 +142,7 @@ export default function Recovery() {
         <p className="tiny" style={{ marginTop: 6 }}>Quando a carga sobe e o índice cai abaixo de 50 por vários dias, o descanso não está acompanhando o treino.</p>
       </Card>
 
-      <Card title="Sono" subtitle={`Média 7 dias: ${fmt(r.sleep.avgH)} h · profundo ${fmt(r.sleep.deepPct, 0)}% · REM ${fmt(r.sleep.remPct, 0)}% (fases estimadas pelo relógio)${r.sleep.score != null ? ` · pontuação ${r.sleep.score}` : ''}`}>
+      <Card info="sleep" title="Sono" subtitle={`Média 7 dias: ${fmt(r.sleep.avgH)} h · profundo ${fmt(r.sleep.deepPct, 0)}% · REM ${fmt(r.sleep.remPct, 0)}% (fases estimadas pelo relógio)${r.sleep.score != null ? ` · pontuação ${r.sleep.score}` : ''}`}>
         <div className="chart md">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={r.days} margin={{ top: 16, right: 6, bottom: 0, left: -24 }} barCategoryGap="18%">
@@ -169,7 +170,7 @@ export default function Recovery() {
       </Card>
 
       <div className="grid grid-3 section">
-        <Card title="VFC noturna">
+        <Card info="hrv" title="VFC noturna">
           {r.days.some((d) => d.hrv != null) ? (
             <>
               <div className="chart sm">
@@ -194,11 +195,11 @@ export default function Recovery() {
             </>
           ) : <p className="muted small">Sem dados no período.</p>}
         </Card>
-        <Mini title="FC de repouso" data={r.days} k="rhr" color="var(--s2)" unit="bpm" b={r.rhr} goodWhenUp={false} />
-        <Mini title="Oximetria (SpO2)" data={r.days} k="spo2" color="var(--s1)" unit="%" digits={0} domain={[88, 100]} refY={95} b={r.spo2} />
-        <Mini title="Respiração" data={r.days} k="resp" color="var(--s3)" unit="rpm" digits={0} b={r.resp} goodWhenUp={false} />
-        <Mini title="Estresse" data={r.days} k="stress" color="var(--s2)" unit="" domain={[0, 100]} refY={25} b={r.stress} goodWhenUp={false} />
-        <Card title="Body Battery">
+        <Mini info="rhr" title="FC de repouso" data={r.days} k="rhr" color="var(--s2)" unit="bpm" b={r.rhr} goodWhenUp={false} />
+        <Mini info="spo2" title="Oximetria (SpO2)" data={r.days} k="spo2" color="var(--s1)" unit="%" digits={0} domain={[88, 100]} refY={95} b={r.spo2} />
+        <Mini info="resp" title="Respiração" data={r.days} k="resp" color="var(--s3)" unit="rpm" digits={0} b={r.resp} goodWhenUp={false} />
+        <Mini info="stress" title="Estresse" data={r.days} k="stress" color="var(--s2)" unit="" domain={[0, 100]} refY={25} b={r.stress} goodWhenUp={false} />
+        <Card info="bodyBattery" title="Body Battery">
           {bb.some((d) => d.bbRange) ? (
             <>
               <div className="chart sm">

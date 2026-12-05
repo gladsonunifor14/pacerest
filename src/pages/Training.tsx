@@ -62,6 +62,7 @@ function PaceCard() {
 
   return (
     <Card
+      info="pace"
       title="Evolução do ritmo"
       subtitle={cfg.sub}
       right={
@@ -164,7 +165,7 @@ function SportLoadCard() {
   const cur = weeks.at(-1)!, prev = weeks.at(-2);
   const change = prev && prev.total ? Math.round((cur.total / prev.total - 1) * 100) : null;
   return (
-    <Card title="Carga semanal por esporte" subtitle="Segunda a domingo · carga = RPE × minutos (UA)">
+    <Card info="sportLoad" title="Carga semanal por esporte" subtitle="Segunda a domingo · carga = RPE × minutos (UA)">
       <div className="hero">
         <div><div className="big" style={{ fontSize: '1.8rem' }}>{fmt(prev?.total ?? 0, 0)}<span className="unit">UA</span></div><div className="sub">semana passada</div></div>
         <div><div className="big" style={{ fontSize: '1.8rem' }}>{fmt(cur.total, 0)}<span className="unit">UA</span></div><div className="sub">semana atual (em andamento)</div></div>
@@ -203,7 +204,7 @@ function RpeCard() {
     try { await setRpe(id, v ? Number(v) : null); } catch { setErr('Não foi possível salvar o RPE. Tente novamente.'); } finally { setSaving(null); }
   }
   return (
-    <Card title="Esforço percebido (RPE)" subtitle="Treinos dos últimos 14 dias · mesma escala do relógio: 1 muito leve … 10 máximo"
+    <Card info="rpe" title="Esforço percebido (RPE)" subtitle="Treinos dos últimos 14 dias · mesma escala do relógio: 1 muito leve … 10 máximo"
       right={missing ? <Pill level="info">{missing} estimado{missing > 1 ? 's' : ''} pela FC</Pill> : <Pill level="good">Todos informados</Pill>}>
       {err && <div className="form-error" role="alert">{err}</div>}
       {rows.map(({ a, cat, rpe, estimated, load }) => {
@@ -234,7 +235,7 @@ function SpikeCard() {
   const { spikes, longRun } = analysis.load;
   const recent = spikes.slice(-6).reverse();
   return (
-    <Card title="Picos de distância por corrida" subtitle="Corrida mais de 10% maior que a mais longa dos 30 dias anteriores · últimos 120 dias"
+    <Card info="spikes" title="Picos de distância por corrida" subtitle="Corrida mais de 10% maior que a mais longa dos 30 dias anteriores · últimos 120 dias"
       right={longRun ? <Pill level="info">Próximo longão até {fmt(longRun.capKm)} km</Pill> : undefined}>
       {recent.length === 0 ? <p className="muted small">Nenhum pico nos últimos 120 dias.</p> : (
         <ul className="list">
@@ -271,6 +272,7 @@ export default function Training() {
       <RpeCard />
 
       <Card
+        info="load"
         title="Carga diária, aguda e crônica"
         subtitle="Todos os esportes · carga = RPE × minutos (UA) · aguda = média exp. 7 dias · crônica = média exp. 28 dias"
         right={
@@ -319,7 +321,7 @@ export default function Training() {
 
       <SpikeCard />
 
-      <Card title="Relação carga aguda : crônica (ACWR)" subtitle="Contexto da progressão de carga · crônica sem a semana atual (desacoplada)"
+      <Card info="acwr" title="Relação carga aguda : crônica (ACWR)" subtitle="Contexto da progressão de carga · crônica sem a semana atual (desacoplada)"
         right={cur?.acwr != null ? <Pill level={cur.risk === 'high' || cur.risk === 'caution' ? 'warn' : cur.risk === 'optimal' ? 'good' : 'info'}>{fmt(cur.acwr, 2)} · {RISK_LABEL[cur.risk]}</Pill> : undefined}>
         <div className="chart md">
           <ResponsiveContainer width="100%" height="100%">
@@ -363,7 +365,7 @@ export default function Training() {
         <p className="tiny" style={{ marginTop: 10 }}>Meta-análises recentes mostram associação pequena e inconsistente entre ACWR e lesão: use como contexto da progressão, junto com sono, VFC e dores — não como previsão de lesão.</p>
       </Card>
 
-      <Card title="Distribuição por zonas de corrida" subtitle="Tempo em cada zona de FC (% da FCmáx)"
+      <Card info="zones" title="Distribuição por zonas de corrida" subtitle="Tempo em cada zona de FC (% da FCmáx)"
         right={zones.distribution !== 'indefinida' ? <Pill level={zones.distribution === 'polarizada' || zones.distribution === 'piramidal' ? 'good' : 'warn'}>{`Distribuição ${zones.distribution}`}</Pill> : undefined}>
         <h3 className="small muted" style={{ margin: '0 0 4px' }}>Por mês</h3>
         {zones.monthly.map((r) => <ZoneBar key={r.label} row={r} />)}
@@ -376,7 +378,7 @@ export default function Training() {
         <ul className="list" style={{ marginTop: 12 }}>{zones.insights.map((t) => <li key={t}>{t}</li>)}</ul>
       </Card>
 
-      <Card title="Efeito de treino" subtitle="TE aeróbico e anaeróbico por atividade · últimos 60 dias">
+      <Card info="te" title="Efeito de treino" subtitle="TE aeróbico e anaeróbico por atividade · últimos 60 dias">
         {!te.hasData ? <p className="muted small">{te.suggestions[0]}</p> : (
           <>
             <div className="chart md">
