@@ -1,32 +1,53 @@
 # PaceRest
 
-App pessoal (PWA, mobile-first) que analisa suas métricas do Garmin — VO2máx, VFC, FC de repouso, carga de treino, zonas, efeito de treino, sono e recuperação — para encontrar tendências e sugerir correções. **Sem feed, sem ranking, sem perfil público.**
+App pessoal (PWA, mobile-first) que analisa suas métricas do Garmin — VO2máx, VFC, FC de repouso, carga de treino multiesporte, zonas, efeito de treino, sono e recuperação — para encontrar tendências e sugerir ajustes. **Sem feed, sem ranking, sem perfil público.**
 
-Stack: **Vite + React + TypeScript**, **Recharts**, **Supabase** (Auth OTP, Postgres com RLS, Edge Functions).
+Em produção: <https://pacerest.netlify.app> (deploy automático do Netlify a cada merge na `main`).
+
+Stack: **Vite + React + TypeScript**, **Recharts**, **Supabase** (Auth OTP, Postgres com RLS, Vault, pg_cron, Edge Functions), **Resend** (e-mail).
 
 ## Funcionalidades
 
 | Menu | O que mostra |
 |---|---|
-| **Início** | Cards de VO2máx, VFC noturna, FC de repouso e volume de 30 dias (com variação e sparkline) + recomendações de treino, pausas detectadas, descanso e sono |
-| **Provas** | Previsão do VO2máx para 30 dias (tendência OLS + regressão VO2 × eficiência velocidade/FC, intervalo de 95%, correlações com ritmo e FC) e previsões de 5 km, 10 km, 15 km, meia e maratona (VDOT de Daniels) com evolução em tempo e % nos últimos 30 dias |
-| **Treino** | Carga diária/aguda (EWMA 7d)/crônica (EWMA 28d), ACWR com faixas de risco e lista dos períodos de risco, saltos semanais > 30%, monotonia; zonas Z1–Z5 por mês, 30 dias, treinos leves, longos e alvo polarizado; efeito de treino aeróbico/anaeróbico com sugestões para subir o VO2máx; evolução de ritmo mensal (geral e aeróbio Z2) |
-| **Recovery** | Sono (fases), VFC com faixa normal, FC de repouso, SpO2, respiração, estresse e Body Battery versus linha de base de 60 dias; índice de recuperação × carga aguda e veredito "descanso suficiente / no limite / insuficiente" |
-| **Perfil** | Dados da conta (edição), FC máx., tema claro/escuro/automático, Termos e Privacidade (LGPD), sair, excluir conta |
+| **Início** | Cards de VO2máx, VFC noturna, FC de repouso e volume de 30 dias; resumo multiesporte (corrida, ciclismo, natação, musculação); recomendações de treino, pausas, descanso e sono |
+| **Provas** | Previsão do VO2máx para 30 dias com intervalo de 95%; previsões de 5 km, 10 km, 15 km, meia e maratona com faixa provável e evolução nos últimos 30 dias |
+| **Treino** | Evolução do ritmo (diária, mensal e anual); carga por esporte; esforço percebido (RPE) por treino; carga diária/aguda/crônica, monotonia e strain; picos de distância por corrida; relação aguda:crônica; zonas Z1–Z5 com referências polarizada e piramidal; efeito de treino aeróbico/anaeróbico |
+| **Recovery** | Sono, VFC com faixa normal, FC de repouso, SpO2, respiração, estresse e Body Battery versus a sua linha de base de 60 dias; índice de recuperação × carga e veredito do descanso |
+| **Perfil** | Conta, FC máx., tema claro/escuro/automático, Garmin Connect, relatório semanal, Termos e Privacidade (LGPD), sair, excluir conta |
 
-Toda a análise está em `src/lib/analytics/` (funções puras, testadas em `src/lib/__tests__`).
+Toda a análise está em `src/lib/analytics/` (funções puras, testadas em `src/lib/__tests__`). Sem login, o app abre em **modo demonstração** com dados sintéticos.
+
+## Como os cálculos funcionam
+
+Revisados em dez/2026 com base na literatura recente (detalhes e referências em [gladsonunifor14/pacerest#8](https://github.com/gladsonunifor14/pacerest/pull/8)).
+
+| Cálculo | Método |
+|---|---|
+| **Carga da sessão** | RPE × minutos (session RPE de Foster), em UA, para todos os esportes. RPE vem do relógio (Garmin `directWorkoutRpe`) ou do app; sem RPE, é estimado pela reserva de FC — tabela de intensidade do ACSM ou, com ≥ 10 treinos com RPE, regressão calibrada com os seus dados |
+| **Aguda / crônica** | Médias exponenciais de 7 e 28 dias; ACWR **desacoplado** (crônica de 7 dias atrás), mostrado como contexto da progressão, não como previsão de lesão |
+| **Pico por corrida** | Corrida > 110% da mais longa dos 30 dias anteriores (Frandsen et al., BJSM 2025), com limite sugerido para o próximo longão |
+| **Monotonia / strain** | Foster: média ÷ desvio da carga diária de 7 dias; strain = carga semanal × monotonia |
+| **Zonas** | % da FCmáx; modelo de 3 zonas (leve < ~80%, moderada Z4, intensa Z5); distribuição polarizada ou piramidal são consideradas adequadas |
+| **FC máxima** | A do perfil; senão percentil 98 da FC máxima das atividades dos últimos 12 meses |
+| **VO2máx em 30 dias** | Tendência linear (60 dias) combinada com a regressão VO2máx × eficiência (velocidade/FC), ponderadas pelo R² e limitadas a ±1,5 ml/kg/min por mês |
+| **Provas** | VDOT de Daniels a partir da média entre o VO2máx do relógio e o melhor esforço forte de 90 dias; correção de volume semanal na meia (até +4%) e maratona (até +8%); faixa de ±2 VDOT |
+| **Recuperação** | VFC em escala logarítmica; FC de repouso só pontua com elevação ≥ 3 bpm, > 1 DP e por 2 dos últimos 3 dias; estresse pela escala da Garmin e pela sua base; SpO2 e fases do sono apenas informativos |
+
+As previsões e recomendações são estimativas estatísticas e educativas e não substituem orientação médica ou de treinador.
 
 ## Integração Garmin
 
 1. **Garmin Connect Personal API (ativa)** — integração pessoal do dono do app, sem aprovação da Garmin.
-   - Em Perfil → *Garmin Connect*, cole a chave criada em [Personal API Key](https://connect.garmin.com/app/settings/personalApiToken).
-   - A Edge Function `garmin-personal` valida a chave, guarda-a cifrada no **Supabase Vault** e importa 1 ano de atividades,
-     resumo diário (FC de repouso, estresse, Body Battery, respiração, SpO2), sono, VFC e VO2máx.
+   - Em Perfil → *Garmin Connect*, cole a chave criada em [Personal API Key](https://connect.garmin.com/app/settings/personalApiToken) (sem colchetes, começando em `GCDC_`).
+   - A Edge Function `garmin-personal` valida a chave, guarda-a cifrada no **Supabase Vault** e importa 1 ano de atividades, resumo diário (FC de repouso, estresse, Body Battery, respiração, SpO2), sono, VFC e VO2máx. O detalhe de cada atividade traz o RPE registrado no relógio (~1 consulta/s, até 60 s por execução; o restante segue nas próximas).
    - `pg_cron` sincroniza todo dia às 06:17 (Brasília); há também "Sincronizar agora".
-   - Atividades importadas antes por CSV são substituídas pelas da API (sem duplicar).
+   - **A função precisa rodar em `us-east-1`.** A Garmin responde HTTP 500 no endpoint de token para chaves válidas vindas de outras regiões (sa-east-1, us-east-2, us-west-1, ca-central-1, eu-west-1 — testado em 05/12/2026). O app chama a função com `region: FunctionRegion.UsEast1` e o cron envia `x-region: us-east-1`.
+   - A Personal API não fornece a carga de treino oficial da Garmin; por isso a carga é calculada por RPE × duração.
+   - Atividades importadas antes por arquivo são substituídas pelas da API (sem duplicar).
    - Pelos termos da Garmin, a Personal API é para os próprios dados: só contas em `garmin_personal_access` veem o recurso.
      Para liberar outra conta: `insert into garmin_personal_access (user_id) select id from auth.users where email = '...';`
-   - Endpoints e campos seguem a especificação OpenAPI oficial (Personal API 1.0.0, https://developer.garmin.com/gc-developer-program/personal/swagger-docs/).
+   - Endpoints e campos seguem a especificação OpenAPI oficial (Personal API 1.0.0, <https://developer.garmin.com/gc-developer-program/personal/swagger-docs/>).
 2. **Importação de arquivos** (`/importar`), para qualquer usuário:
    - CSV de atividades do Garmin Connect (PT ou EN);
    - JSON do "Exportar seus dados" da Garmin (`*_summarizedActivities.json`, `*_sleepData.json`, `UDSFile_*.json`, `*healthStatusData*.json`, `MetricsMaxMetData*.json`);
@@ -35,53 +56,77 @@ Toda a análise está em `src/lib/analytics/` (funções puras, testadas em `src
 3. **Garmin Connect Developer Program (não ativo)** — para conectar *qualquer* usuário via OAuth seria preciso aprovação da Garmin.
    O esboço está em `supabase/functions/garmin-auth` e `garmin-webhook` (não publicados).
 
+## Relatório semanal por e-mail
+
+- Opt-in em Perfil → *Relatório semanal* (desligado por padrão), com botão "Enviar teste agora" (3 por hora).
+- Toda segunda às 07:00 (Brasília) o `pg_cron` chama a Edge Function `weekly-report`, que monta o resumo da semana anterior (treinos por esporte, carga, sono, VFC, FC de repouso, VO2máx, previsões e recomendações) com o mesmo motor de `src/lib/analytics` e envia pelo Resend.
+- Envio idempotente por usuário/semana (`weekly_reports`). WhatsApp fica preparado (versão em texto) aguardando provedor.
+- Como a função importa `src/lib/analytics`, **reimplante `weekly-report` sempre que os cálculos mudarem**.
+
 ## Configuração
 
 ```bash
 git clone https://github.com/gladsonunifor14/pacerest.git
 cd pacerest
-git checkout claude/fervent-archimedes-pas3ac
 npm install
 npm run dev        # abre em http://localhost:5173
 ```
 
-`.env.development` / `.env.production` já apontam para o projeto Supabase do PaceRest (a chave publicável é pública por design; quem protege os dados é o RLS). Para usar outro projeto, crie um `.env.local` (tem prioridade). Sem variáveis, o app abre em **modo demonstração**.
+`.env.development` / `.env.production` já apontam para o projeto Supabase do PaceRest (a chave publicável é pública por design; quem protege os dados é o RLS). Para usar outro projeto, crie um `.env.local` (tem prioridade). Sem variáveis, o app abre em modo demonstração.
 
 ### Supabase
 
 ```bash
 supabase link --project-ref <ref>
-supabase db push                      # aplica supabase/migrations
-supabase functions deploy garmin-personal --no-verify-jwt   # autentica JWT/cron internamente
+supabase db push                                           # aplica supabase/migrations
+supabase functions deploy garmin-personal --no-verify-jwt  # autentica JWT/cron internamente
+supabase functions deploy weekly-report --no-verify-jwt
 ```
 
-No painel:
+Segredos das Edge Functions: `RESEND_API_KEY` (envio do relatório). Os segredos do cron (`garmin_cron_secret`, `report_cron_secret`) e as chaves da Garmin ficam no Vault, criados pelas migrações/app.
+
+No painel (passo a passo em `docs/supabase-painel.md`):
 - **Authentication → URL Configuration**: Site URL = domínio do app; Redirect URLs = `https://seu-dominio/auth/callback`.
-- **Authentication → Emails → Magic Link**: use `supabase/templates/magic_link.html` (envia código **e** link; o link usa `token_hash`, então funciona mesmo se aberto em outro navegador).
-- **SMTP próprio** (Resend, SES…) para produção — o SMTP padrão do Supabase tem limite baixo de envios.
-- **WhatsApp (opcional)**: Auth → Providers → Phone → Twilio (canal WhatsApp) e `VITE_ENABLE_WHATSAPP_OTP=true`. Observação: para logar por WhatsApp o telefone precisa estar vinculado ao usuário do Auth; no cadastro o celular é guardado no perfil e o código padrão vai por e-mail.
+- **Authentication → Emails**: templates em `supabase/templates/` (enviam código **e** link; o link usa `token_hash`, então funciona mesmo se aberto em outro navegador).
+- **SMTP próprio** (Resend) para produção — o SMTP padrão do Supabase tem limite baixo de envios.
+- **WhatsApp (opcional)**: Auth → Providers → Phone → Twilio (canal WhatsApp) e `VITE_ENABLE_WHATSAPP_OTP=true`.
+
+### Netlify
+
+`netlify.toml` define o build (`npm run build`, pasta `dist`). `public/_redirects` faz o fallback da SPA e `public/_headers` aplica CSP, HSTS e demais cabeçalhos de segurança. Cada merge na `main` publica em produção; PRs geram deploy preview.
 
 ### Login persistente
 
-A sessão fica em **cookies** (`@supabase/ssr`, `maxAge` de 400 dias, `SameSite=Lax`, `Secure`). O access token dura 1 h e é renovado automaticamente com refresh token rotativo — o usuário não precisa receber novos códigos enquanto usar o app. Para cookies `HttpOnly` seria necessário um backend/SSR intermediando o Auth (evolução possível).
+A sessão fica em **cookies** (`@supabase/ssr`, `maxAge` de 400 dias, `SameSite=Lax`, `Secure`). O access token dura 1 h e é renovado automaticamente com refresh token rotativo — o usuário não precisa receber novos códigos enquanto usar o app.
 
 ## Segurança e LGPD
 
 - RLS em todas as tabelas (`auth.uid() = user_id`); permissões de coluna impedem alterar `id`/`terms_accepted_at` do perfil.
-- Tokens Garmin em `garmin_connections` não são legíveis pelo cliente (só colunas `status/updated_at`); apenas Edge Functions com service role os acessam. Recomendado: mover para Supabase Vault em produção.
-- Webhook autenticado por token secreto (comparação em tempo constante) e limite de tamanho.
-- `delete_my_account()` (SECURITY DEFINER) apaga o usuário e todos os dados em cascata.
-- Cabeçalhos de segurança (CSP sem `unsafe-inline` para scripts, HSTS, frame-ancestors none…) em `public/_headers` (Netlify/Cloudflare Pages).
-- Coleta mínima: nome, e-mail e celular. Sem CPF.
+- Chaves da Garmin Personal API no **Supabase Vault**; o cliente nunca as lê, e logs registram só status HTTP e região, nunca chave ou token.
+- Funções `SECURITY DEFINER` restritas ao `service_role`; Edge Functions autenticam o JWT do usuário ou um segredo de cron.
+- `delete_my_account()` apaga o usuário e todos os dados em cascata (inclusive a chave no Vault).
+- Cabeçalhos de segurança (CSP sem `unsafe-inline` para scripts, HSTS, `frame-ancestors 'none'`…) em `public/_headers`.
+- Coleta mínima: nome, e-mail e celular. Sem CPF. Operadores: Supabase, Netlify e Resend.
+
+## Estrutura
+
+```
+src/
+  pages/            Início, Provas, Treino, Recovery, Perfil, Importar, Auth, Termos/Privacidade
+  components/       UI, cartões Garmin e relatório semanal, resumo multiesporte
+  lib/analytics/    motor de análise (load, sport, training, recovery, vo2, race, home)
+  lib/report/       relatório semanal (HTML + texto)
+  lib/import/       importadores CSV/JSON
+supabase/
+  migrations/       schema, RLS, Vault, pg_cron
+  functions/        garmin-personal, weekly-report (+ esboços garmin-auth/garmin-webhook)
+  templates/        e-mails de login
+```
 
 ## Scripts
 
 | | |
 |---|---|
 | `npm run dev` | servidor de desenvolvimento |
-| `npm test` | testes (Vitest) do motor de análise e importadores |
+| `npm test` | testes (Vitest) do motor de análise, relatório e importadores |
 | `npm run build` | typecheck + build de produção em `dist/` |
-
-## Observação
-
-As previsões e recomendações são estimativas estatísticas/educativas e não substituem orientação médica ou de treinador.
