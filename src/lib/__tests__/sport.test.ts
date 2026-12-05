@@ -25,7 +25,7 @@ describe('multiesporte', () => {
     const hard = effectiveRpe(act({ avg_hr: 172 }), 190, 50); // reserva 87%
     expect(easy.estimated).toBe(true);
     expect(easy.rpe).toBeGreaterThanOrEqual(3); expect(easy.rpe).toBeLessThanOrEqual(4);
-    expect(hard.rpe).toBeGreaterThanOrEqual(9);
+    expect(hard.rpe).toBeGreaterThanOrEqual(7); expect(hard.rpe).toBeLessThanOrEqual(8); // ACSM: 87% da reserva ≈ vigoroso alto
     expect(effectiveRpe(act({ sport: 'strength_training' }), 190, 50)).toEqual({ rpe: 6, estimated: true }); // sem FC: padrão do esporte
   });
   it('resumo por esporte com ritmo/velocidade no formato de cada um', () => {

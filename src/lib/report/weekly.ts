@@ -2,7 +2,7 @@
 // e pelos testes. Reaproveita o mesmo motor de análise do app (src/lib/analytics).
 import { analyze } from '../analytics/index.ts';
 import { formatDuration, formatPace } from '../analytics/race.ts';
-import { SPORTS, sessionLoad, sportCategory, type SportCategory } from '../analytics/sport.ts';
+import { SPORTS, sessionLoad, sportCategory, type RpeCalibration, type SportCategory } from '../analytics/sport.ts';
 import { addDays, mean, round, toDay } from '../analytics/util.ts';
 import type { Dataset } from '../types.ts';
 
@@ -22,7 +22,7 @@ const dm = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}`;
 // cores fixas para e-mail (sem variáveis CSS); mesma paleta do tema claro
 const HEX: Record<string, string> = { run: '#e2470f', bike: '#3a49c9', swim: '#00a383', strength: '#b98a00', other: '#63678a' };
 
-function weekStats(ds: Dataset, start: string, end: string, maxHr: number, restHr: number) {
+function weekStats(ds: Dataset, start: string, end: string, maxHr: number, restHr: number, cal: RpeCalibration | null) {
   const acts = ds.activities.filter((a) => { const d = toDay(a.start_time); return d >= start && d <= end; });
   const sports: WeekSport[] = SPORTS.map((sp) => {
     const xs = acts.filter((a) => sportCategory(a.sport) === sp.key);
@@ -30,7 +30,7 @@ function weekStats(ds: Dataset, start: string, end: string, maxHr: number, restH
       key: sp.key, label: sp.label, color: HEX[sp.key], sessions: xs.length,
       minutes: xs.reduce((s, a) => s + (a.duration_s ?? 0) / 60, 0),
       km: xs.reduce((s, a) => s + (a.distance_m ?? 0), 0) / 1000,
-      load: xs.reduce((s, a) => s + sessionLoad(a, maxHr, restHr), 0),
+      load: xs.reduce((s, a) => s + sessionLoad(a, maxHr, restHr, cal), 0),
     };
   }).filter((s) => s.sessions > 0);
   const days = ds.daily.filter((d) => d.day >= start && d.day <= end);
@@ -51,8 +51,8 @@ function weekStats(ds: Dataset, start: string, end: string, maxHr: number, restH
 export function buildWeeklyReport(ds: Dataset, opts: { name: string; weekStart: string; appUrl: string }): WeeklyReport {
   const start = opts.weekStart, end = addDays(start, 6);
   const a = analyze(ds, end);
-  const w = weekStats(ds, start, end, a.maxHr, a.restHr);
-  const p = weekStats(ds, addDays(start, -7), addDays(start, -1), a.maxHr, a.restHr);
+  const w = weekStats(ds, start, end, a.maxHr, a.restHr, a.rpeCal);
+  const p = weekStats(ds, addDays(start, -7), addDays(start, -1), a.maxHr, a.restHr, a.rpeCal);
   const first = esc(opts.name.split(' ')[0] || 'atleta');
   const period = `${dm(start)} a ${dm(end)}`;
   const subject = `PaceRest · sua semana de ${period}`;
@@ -63,8 +63,8 @@ export function buildWeeklyReport(ds: Dataset, opts: { name: string; weekStart: 
   const loadDelta = p.load ? Math.round((w.load / p.load - 1) * 100) : null;
   const acwr = a.load.current?.acwr ?? null;
   const risk = a.load.current?.risk ?? 'unknown';
-  const riskText = { high: 'risco alto de fadiga/lesão', caution: 'atenção: carga subindo rápido', optimal: 'faixa ideal', low: 'abaixo do habitual', unknown: 'sem histórico suficiente' }[risk];
-  const riskColor = { high: '#d1241a', caution: '#b7791f', optimal: '#18864b', low: '#63678a', unknown: '#63678a' }[risk];
+  const riskText = { high: 'subindo muito rápido', caution: 'subindo rápido', optimal: 'estável', low: 'abaixo do habitual', unknown: 'sem histórico suficiente' }[risk];
+  const riskColor = { high: '#b7791f', caution: '#b7791f', optimal: '#18864b', low: '#63678a', unknown: '#63678a' }[risk];
   const hrvBase = a.recovery.hrv?.mean ?? null;
   const rhrBase = a.recovery.rhr?.mean ?? null;
   const vo2 = a.vo2.current, vo2d = a.cards.vo2.delta;

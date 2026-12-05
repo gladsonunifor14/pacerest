@@ -27,6 +27,8 @@ export interface RecoveryDay {
 
 export interface RecoveryAnalysis {
   days: RecoveryDay[];
+  /** avisos informativos que não entram na pontuação (ex.: SpO2 do pulso) */
+  notes: string[];
   hrv: Baseline | null;
   rhr: Baseline | null;
   sleep: { avgH: number | null; deepPct: number | null; remPct: number | null; score: number | null; nightsUnder7: number };
@@ -38,14 +40,29 @@ export interface RecoveryAnalysis {
   actions: string[];
 }
 
-function baseline(daily: DailyMetric[], pick: (d: DailyMetric) => number | null, asOf: string, recentDays = 7, baseDays = 60): Baseline | null {
-  const base = daily.filter((d) => d.day > addDays(asOf, -baseDays) && d.day <= addDays(asOf, -recentDays)).map(pick).filter((x): x is number => x != null);
-  const recent = daily.filter((d) => d.day > addDays(asOf, -recentDays) && d.day <= asOf).map(pick).filter((x): x is number => x != null);
+/**
+ * Linha de base pessoal: média e desvio dos dias 8–60 atrás vs. média dos últimos 7 dias.
+ * Com `log`, a estatística é feita no logaritmo (padrão para VFC — Plews/Buchheit) e a média/recente
+ * voltam na unidade original (média geométrica). Mudança relevante ≈ 0,5 desvio-padrão.
+ */
+function baseline(daily: DailyMetric[], pick: (d: DailyMetric) => number | null, asOf: string, opts: { log?: boolean; recentDays?: number; baseDays?: number } = {}): Baseline | null {
+  const { log = false, recentDays = 7, baseDays = 60 } = opts;
+  const tf = (x: number) => (log ? Math.log(x) : x);
+  const inv = (x: number) => (log ? Math.exp(x) : x);
+  const ok = (x: number | null): x is number => x != null && (!log || x > 0);
+  const base = daily.filter((d) => d.day > addDays(asOf, -baseDays) && d.day <= addDays(asOf, -recentDays)).map(pick).filter(ok).map(tf);
+  const recent = daily.filter((d) => d.day > addDays(asOf, -recentDays) && d.day <= asOf).map(pick).filter(ok).map(tf);
   if (base.length < 7 || recent.length < 2) return null;
   const m = mean(base)!;
-  const s = Math.max(sd(base) ?? 0, m * 0.02);
+  const s = Math.max(sd(base) ?? 0, log ? 0.02 : Math.abs(m) * 0.02);
   const r = mean(recent)!;
-  return { mean: round(m, 1), sd: round(s, 1), recent: round(r, 1), z: round((r - m) / s, 2), deltaPct: round((r / m - 1) * 100, 1) };
+  const mO = inv(m), rO = inv(r);
+  return { mean: round(mO, 1), sd: round(log ? mO * s : s, 1), recent: round(rO, 1), z: round((r - m) / s, 2), deltaPct: round((rO / mO - 1) * 100, 1) };
+}
+
+/** Quantos dos últimos `n` dias ficaram acima de `limit`. */
+function daysAbove(daily: DailyMetric[], pick: (d: DailyMetric) => number | null, asOf: string, limit: number, n = 3) {
+  return daily.filter((d) => d.day > addDays(asOf, -n) && d.day <= asOf).map(pick).filter((x): x is number => x != null && x > limit).length;
 }
 
 const h = (s: number | null) => (s == null ? null : round(s / 3600, 1));
@@ -60,21 +77,22 @@ export function analyzeRecovery(daily: DailyMetric[], load: LoadAnalysis, asOf: 
     const xs = win.map(pick).filter((x): x is number => x != null);
     return { m: mean(xs), s: sd(xs) };
   };
-  const sHrv = stat((d) => d.hrv_night_ms);
+  const sHrv = stat((d) => (d.hrv_night_ms != null && d.hrv_night_ms > 0 ? Math.log(d.hrv_night_ms) : null));
   const sRhr = stat((d) => d.resting_hr);
   const sSleep = stat((d) => d.sleep_seconds);
   const sStress = stat((d) => d.stress_avg);
   const z = (v: number | null, st: { m: number | null; s: number | null }) => (v == null || st.m == null || !st.s ? null : (v - st.m) / st.s);
 
+  // faixa normal da VFC (21 dias, em log): média ± 1 DP, convertida para ms
   const hrvBand = (day: string) => {
-    const xs = sorted.filter((d) => d.day > addDays(day, -21) && d.day <= day).map((d) => d.hrv_night_ms).filter((x): x is number => x != null);
+    const xs = sorted.filter((d) => d.day > addDays(day, -21) && d.day <= day).map((d) => d.hrv_night_ms).filter((x): x is number => x != null && x > 0).map(Math.log);
     if (xs.length < 7) return [null, null] as const;
     const m = mean(xs)!, s = sd(xs)!;
-    return [round(m - s, 0), round(m + s, 0)] as const;
+    return [round(Math.exp(m - s), 0), round(Math.exp(m + s), 0)] as const;
   };
 
   const days: RecoveryDay[] = sorted.filter((d) => d.day > addDays(asOf, -30) && d.day <= asOf).map((d) => {
-    const parts = [z(d.hrv_night_ms, sHrv), (() => { const v = z(d.resting_hr, sRhr); return v == null ? null : -v; })(), z(d.sleep_seconds, sSleep), (() => { const v = z(d.stress_avg, sStress); return v == null ? null : -v; })()].filter((x): x is number => x != null);
+    const parts = [z(d.hrv_night_ms != null && d.hrv_night_ms > 0 ? Math.log(d.hrv_night_ms) : null, sHrv), (() => { const v = z(d.resting_hr, sRhr); return v == null ? null : -v; })(), z(d.sleep_seconds, sSleep), (() => { const v = z(d.stress_avg, sStress); return v == null ? null : -v; })()].filter((x): x is number => x != null);
     const avgZ = mean(parts);
     const [lo, hi] = hrvBand(d.day);
     return {
@@ -101,7 +119,7 @@ export function analyzeRecovery(daily: DailyMetric[], load: LoadAnalysis, asOf: 
   };
   if (sleep.score != null) sleep.score = Math.round(sleep.score);
 
-  const hrv = baseline(sorted, (d) => d.hrv_night_ms, asOf);
+  const hrv = baseline(sorted, (d) => d.hrv_night_ms, asOf, { log: true });
   const rhr = baseline(sorted, (d) => d.resting_hr, asOf);
   const spo2 = baseline(sorted, (d) => d.spo2_avg, asOf);
   const resp = baseline(sorted, (d) => d.respiration_avg, asOf);
@@ -114,12 +132,21 @@ export function analyzeRecovery(daily: DailyMetric[], load: LoadAnalysis, asOf: 
   const acwr = load.current?.acwr ?? null;
   if (hrv && hrv.z < -1) { score += 2; reasons.push(`VFC noturna ${Math.abs(hrv.deltaPct)}% abaixo da sua linha de base (${hrv.recent} vs ${hrv.mean} ms).`); }
   else if (hrv && hrv.z < -0.5) { score += 1; reasons.push(`VFC levemente abaixo da linha de base (${hrv.deltaPct}%).`); }
-  if (rhr && rhr.recent - rhr.mean >= 3) { score += 2; reasons.push(`FC de repouso ${round(rhr.recent - rhr.mean, 0)} bpm acima do normal.`); }
+  // FC de repouso: só conta se a elevação for relevante (≥ 3 bpm e > 1 DP) e persistente (2 dos últimos 3 dias)
+  if (rhr && rhr.recent - rhr.mean >= 3 && rhr.z > 1 && daysAbove(sorted, (d) => d.resting_hr, asOf, rhr.mean + Math.max(rhr.sd, 2)) >= 2) {
+    score += 2; reasons.push(`FC de repouso ${round(rhr.recent - rhr.mean, 0)} bpm acima do normal há pelo menos 2 dias.`);
+  }
   if (sleep.avgH != null && sleep.avgH < 7) { score += sleep.avgH < 6.5 ? 2 : 1; reasons.push(`Média de sono de ${sleep.avgH} h nos últimos 7 dias (ideal ≥ 7–9 h para quem treina).`); }
-  if (stress && stress.recent > 40) { score += 1; reasons.push(`Estresse médio elevado (${stress.recent}).`); }
-  if (bbHigh && bbHigh.recent < 60) { score += 1; reasons.push(`Body Battery não recarrega bem (pico médio ${bbHigh.recent}).`); }
+  // Estresse da Garmin: 0–25 repouso · 26–50 baixo · 51–75 médio · 76–100 alto. Conta se estiver acima da sua base ou na faixa média/alta.
+  const stressHigh = stress != null && ((stress.z > 1 && stress.recent > 25) || stress.recent >= 51);
+  if (stress && stressHigh) { score += 1; reasons.push(stress.recent >= 51 ? `Estresse médio de ${stress.recent} (faixa "média" da Garmin).` : `Estresse acima do seu normal (${stress.recent} vs base ${stress.mean}).`); }
+  if (bbHigh && bbHigh.z < -1) { score += 1; reasons.push(`Body Battery recarregando menos que o habitual (pico médio ${bbHigh.recent} vs base ${bbHigh.mean}).`); }
   if (resp && resp.recent - resp.mean > 1.5) { score += 1; reasons.push(`Respiração noturna acima do normal (+${round(resp.recent - resp.mean, 1)} rpm) — possível sinal de doença ou fadiga.`); }
-  if (spo2 && spo2.recent < 94) { score += 1; reasons.push(`SpO2 médio de ${spo2.recent}% (abaixo de 95%).`); }
+  // SpO2 do pulso é pouco preciso: vira aviso informativo, fora da pontuação
+  const notes: string[] = [];
+  if (spo2 && spo2.recent < spo2.mean - Math.max(1.5, 2 * spo2.sd)) {
+    notes.push(`SpO2 noturno médio de ${spo2.recent}%, abaixo da sua média (${spo2.mean}%). O sensor de pulso é impreciso; se persistir junto com sintomas, procure avaliação.`);
+  }
   if (acwr != null && acwr > 1.3) { score += acwr > 1.5 ? 2 : 1; reasons.push(`Carga aguda alta em relação à crônica (ACWR ${acwr}).`); }
 
   const hasData = hrv || rhr || sleep.avgH != null;
@@ -133,8 +160,8 @@ export function analyzeRecovery(daily: DailyMetric[], load: LoadAnalysis, asOf: 
   if (verdict.level === 'bad') actions.push('Faça 2–3 dias apenas leves (Z1–Z2) ou descanso total antes do próximo treino de qualidade.');
   if (verdict.level === 'caution') actions.push('Troque o próximo treino intenso por um regenerativo de 30–40 min em Z1–Z2.');
   if (sleep.avgH != null && sleep.avgH < 7.5) actions.push('Antecipe o horário de dormir em 30 min e mantenha horário fixo para acordar.');
-  if (sleep.deepPct != null && sleep.deepPct < 13) actions.push(`Sono profundo em ${sleep.deepPct}% (ref. 13–23%): evite treinos intensos e álcool à noite; quarto escuro e fresco (18–20 °C).`);
-  if (stress && stress.recent > 35) actions.push('Inclua 5–10 min de respiração lenta (6 rpm) após os treinos e antes de dormir.');
+  // Fases do sono (profundo/REM) do relógio são estimativas pouco precisas: não geram ações.
+  if (stressHigh) actions.push('Inclua 5–10 min de respiração lenta (6 rpm) após os treinos e antes de dormir.');
   if (verdict.level === 'good' && (acwr == null || acwr < 1.2)) actions.push('Você está bem recuperado: é uma boa janela para um treino de qualidade.');
-  return { days, hrv, rhr, sleep, spo2, resp, stress, bbHigh, verdict, actions };
+  return { days, notes, hrv, rhr, sleep, spo2, resp, stress, bbHigh, verdict, actions };
 }

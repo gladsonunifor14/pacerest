@@ -102,9 +102,9 @@ export default function Recovery() {
           <ul className="list" style={{ marginTop: 6 }}>{v.reasons.map((t) => <li key={t}>{t}</li>)}</ul>
         </div>
       </div>
-      {r.actions.length > 0 && (
+      {r.actions.length + r.notes.length > 0 && (
         <Card title="O que fazer agora" className="section">
-          <ul className="list">{r.actions.map((t) => <li key={t}>{t}</li>)}</ul>
+          <ul className="list">{[...r.actions, ...r.notes].map((t) => <li key={t}>{t}</li>)}</ul>
         </Card>
       )}
 
@@ -141,7 +141,7 @@ export default function Recovery() {
         <p className="tiny" style={{ marginTop: 6 }}>Quando a carga sobe e o índice cai abaixo de 50 por vários dias, o descanso não está acompanhando o treino.</p>
       </Card>
 
-      <Card title="Sono" subtitle={`Média 7 dias: ${fmt(r.sleep.avgH)} h · profundo ${fmt(r.sleep.deepPct, 0)}% · REM ${fmt(r.sleep.remPct, 0)}%${r.sleep.score != null ? ` · pontuação ${r.sleep.score}` : ''}`}>
+      <Card title="Sono" subtitle={`Média 7 dias: ${fmt(r.sleep.avgH)} h · profundo ${fmt(r.sleep.deepPct, 0)}% · REM ${fmt(r.sleep.remPct, 0)}% (fases estimadas pelo relógio)${r.sleep.score != null ? ` · pontuação ${r.sleep.score}` : ''}`}>
         <div className="chart md">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={r.days} margin={{ top: 16, right: 6, bottom: 0, left: -24 }} barCategoryGap="18%">

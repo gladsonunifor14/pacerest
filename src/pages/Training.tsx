@@ -9,7 +9,7 @@ import { shortDay } from '../lib/analytics/util';
 
 const ZONE_COLORS = ['var(--z1)', 'var(--z2)', 'var(--z3)', 'var(--z4)', 'var(--z5)'];
 const ZONE_NAMES = ['Z1 Regenerativo', 'Z2 Aeróbio leve', 'Z3 Tempo', 'Z4 Limiar', 'Z5 VO2máx'];
-const RISK_LABEL = { high: 'Risco alto', caution: 'Atenção', optimal: 'Ideal', low: 'Abaixo', unknown: '—' } as const;
+const RISK_LABEL = { high: 'Subindo muito rápido', caution: 'Subindo rápido', optimal: 'Estável', low: 'Abaixo do habitual', unknown: '—' } as const;
 
 function ZoneBar({ row }: { row: ZoneRow }) {
   return (
@@ -195,7 +195,7 @@ function RpeCard() {
   const { dataset, analysis, asOf, setRpe } = useData();
   const [saving, setSaving] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const rows = recentForRpe(dataset.activities, asOf, analysis.maxHr, analysis.restHr);
+  const rows = recentForRpe(dataset.activities, asOf, analysis.maxHr, analysis.restHr, 14, analysis.rpeCal);
   if (!rows.length) return null;
   const missing = rows.filter((r) => r.estimated).length;
   async function change(id: string, v: string) {
@@ -222,7 +222,31 @@ function RpeCard() {
           </div>
         );
       })}
-      <p className="tiny" style={{ marginTop: 8 }}>O RPE que você informa no relógio ao salvar a atividade é importado da Garmin. Aqui você pode corrigir ou preencher; sem RPE, o app estima pela frequência cardíaca.</p>
+      <p className="tiny" style={{ marginTop: 8 }}>O RPE que você informa no relógio ao salvar a atividade é importado da Garmin. Aqui você pode corrigir ou preencher; sem RPE, o app estima pela frequência cardíaca{analysis.rpeCal ? ` — estimativa calibrada com ${analysis.rpeCal.n} treinos seus que têm RPE` : ' pela tabela de intensidade do ACSM (com 10+ treinos com RPE, a estimativa passa a ser calibrada com os seus dados)'}. Em intervalados, a FC média subestima o esforço: prefira informar o RPE.</p>
+    </Card>
+  );
+}
+
+const SPIKE_BAND = { '10-30': '+10–30%', '30-100': '+30–100%', '>100': 'mais que o dobro' } as const;
+
+function SpikeCard() {
+  const { analysis } = useData();
+  const { spikes, longRun } = analysis.load;
+  const recent = spikes.slice(-6).reverse();
+  return (
+    <Card title="Picos de distância por corrida" subtitle="Corrida mais de 10% maior que a mais longa dos 30 dias anteriores · últimos 120 dias"
+      right={longRun ? <Pill level="info">Próximo longão até {fmt(longRun.capKm)} km</Pill> : undefined}>
+      {recent.length === 0 ? <p className="muted small">Nenhum pico nos últimos 120 dias.</p> : (
+        <ul className="list">
+          {recent.map((s) => (
+            <li key={s.day}><strong>{shortDay(s.day)}</strong>: {fmt(s.km)} km vs {fmt(s.longestKm)} km da maior corrida anterior — {fmt(s.pct)}% acima (faixa {SPIKE_BAND[s.band]}).</li>
+          ))}
+        </ul>
+      )}
+      <p className="tiny" style={{ marginTop: 8 }}>
+        Em 5.200 corredores (Frandsen et al., Br J Sports Med 2025), corridas 10–30% maiores que a mais longa do mês tiveram 64% mais lesões por sobrecarga, e acima do dobro, 128% mais. O aumento semanal de volume não mostrou essa associação.
+        {longRun ? ` Sua maior corrida dos últimos 30 dias: ${fmt(longRun.longestKm)} km.` : ''}
+      </p>
     </Card>
   );
 }
@@ -248,7 +272,7 @@ export default function Training() {
 
       <Card
         title="Carga diária, aguda e crônica"
-        subtitle="Todos os esportes · carga = RPE × minutos (UA) · aguda = média exp. 7 dias · crônica = 28 dias"
+        subtitle="Todos os esportes · carga = RPE × minutos (UA) · aguda = média exp. 7 dias · crônica = média exp. 28 dias"
         right={
           <div className="segment" role="group" aria-label="Período da carga">
             {([30, 60, 120] as const).map((r) => <button key={r} aria-pressed={range === r} onClick={() => setRange(r)}>{r} dias</button>)}
@@ -260,6 +284,7 @@ export default function Training() {
             <div><div className="big" style={{ fontSize: '1.8rem' }}>{fmt(cur.acute, 0)}</div><div className="sub">carga aguda</div></div>
             <div><div className="big" style={{ fontSize: '1.8rem' }}>{fmt(cur.chronic, 0)}</div><div className="sub">carga crônica</div></div>
             {load.monotony != null && <div><div className="big" style={{ fontSize: '1.8rem' }}>{fmt(load.monotony, 1)}</div><div className="sub">monotonia (7d)</div></div>}
+            {load.strain != null && <div><div className="big" style={{ fontSize: '1.8rem' }}>{fmt(load.strain, 0)}</div><div className="sub">strain (7d)</div></div>}
           </div>
         )}
         <div className="chart lg">
@@ -269,7 +294,7 @@ export default function Training() {
               <XAxis dataKey="day" tickFormatter={shortDay} minTickGap={28} {...axisProps} />
               <YAxis {...axisProps} />
               {periods.map((p) => (
-                <ReferenceArea key={p.start} x1={p.start} x2={p.end} fill={p.level === 'high' ? 'var(--critical)' : 'var(--warn)'} fillOpacity={0.12} ifOverflow="hidden" />
+                <ReferenceArea key={p.start} x1={p.start} x2={p.end} fill="var(--warn)" fillOpacity={p.level === 'high' ? 0.16 : 0.1} ifOverflow="hidden" />
               ))}
               <Tooltip
                 cursor={{ fill: 'var(--surface-2)' }}
@@ -289,17 +314,18 @@ export default function Training() {
             </ComposedChart>
           </ResponsiveContainer>
         </div>
-        <Legend items={[{ color: 'var(--text-3)', label: 'Carga do dia' }, { color: 'var(--s2)', label: 'Aguda (7d)', kind: 'line' }, { color: 'var(--s1)', label: 'Crônica (28d)', kind: 'line' }, { color: 'var(--critical)', label: 'Período de risco' }]} />
+        <Legend items={[{ color: 'var(--text-3)', label: 'Carga do dia' }, { color: 'var(--s2)', label: 'Aguda (7d)', kind: 'line' }, { color: 'var(--s1)', label: 'Crônica (28d)', kind: 'line' }, { color: 'var(--warn)', label: 'Carga subindo rápido' }]} />
       </Card>
 
-      <Card title="Relação carga aguda : crônica (ACWR)" subtitle="Faixa ideal 0,8–1,3 · acima de 1,5 = risco elevado de fadiga/lesão"
-        right={cur?.acwr != null ? <Pill level={cur.risk === 'high' ? 'alert' : cur.risk === 'caution' ? 'warn' : cur.risk === 'optimal' ? 'good' : 'info'}>{fmt(cur.acwr, 2)} · {RISK_LABEL[cur.risk]}</Pill> : undefined}>
+      <SpikeCard />
+
+      <Card title="Relação carga aguda : crônica (ACWR)" subtitle="Contexto da progressão de carga · crônica sem a semana atual (desacoplada)"
+        right={cur?.acwr != null ? <Pill level={cur.risk === 'high' || cur.risk === 'caution' ? 'warn' : cur.risk === 'optimal' ? 'good' : 'info'}>{fmt(cur.acwr, 2)} · {RISK_LABEL[cur.risk]}</Pill> : undefined}>
         <div className="chart md">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={series} margin={{ top: 8, right: 8, bottom: 0, left: -18 }}>
               <ReferenceArea y1={0.8} y2={1.3} fill="var(--good)" fillOpacity={0.1} />
-              <ReferenceArea y1={1.3} y2={1.5} fill="var(--warn)" fillOpacity={0.12} />
-              <ReferenceArea y1={1.5} y2={2.5} fill="var(--critical)" fillOpacity={0.1} />
+              <ReferenceArea y1={1.3} y2={2.5} fill="var(--warn)" fillOpacity={0.1} />
               <CartesianGrid stroke="var(--grid)" vertical={false} />
               <XAxis dataKey="day" tickFormatter={shortDay} minTickGap={28} {...axisProps} />
               <YAxis domain={[0.4, (max: number) => Math.max(1.8, Math.ceil(max * 10) / 10)]} allowDataOverflow tickFormatter={(v) => Number(v).toFixed(1)} {...axisProps} />
@@ -315,35 +341,37 @@ export default function Training() {
                 dot={(props: { cx?: number; cy?: number; payload?: { risk: string; day: string } }) => {
                   const { cx, cy, payload } = props;
                   if (cx == null || cy == null || !payload || (payload.risk !== 'high' && payload.risk !== 'caution')) return <g key={payload?.day} />;
-                  return <circle key={payload.day} cx={cx} cy={cy} r={4} fill={payload.risk === 'high' ? 'var(--critical)' : 'var(--warn)'} stroke="var(--surface)" strokeWidth={2} />;
+                  return <circle key={payload.day} cx={cx} cy={cy} r={payload.risk === 'high' ? 5 : 4} fill="var(--warn)" stroke="var(--surface)" strokeWidth={2} />;
                 }} />
             </LineChart>
           </ResponsiveContainer>
         </div>
-        <Legend items={[{ color: 'var(--good)', label: 'Ideal 0,8–1,3' }, { color: 'var(--warn)', label: 'Atenção 1,3–1,5' }, { color: 'var(--critical)', label: 'Risco > 1,5' }]} />
+        <Legend items={[{ color: 'var(--good)', label: 'Estável 0,8–1,3' }, { color: 'var(--warn)', label: 'Subindo rápido > 1,3' }]} />
         <div style={{ marginTop: 12 }}>
-          <h3 style={{ marginBottom: 6 }}>Períodos com risco elevado</h3>
-          {periods.length === 0 ? <p className="muted small">Nenhum dia com ACWR acima de 1,3 no período. 👍</p> : (
+          <h3 style={{ marginBottom: 6 }}>Períodos de carga subindo rápido</h3>
+          {periods.length === 0 ? <p className="muted small">Nenhum dia com ACWR acima de 1,3 no período.</p> : (
             <ul className="list">
               {periods.map((p) => (
                 <li key={p.start}>
-                  <strong>{shortDay(p.start)}{p.days > 1 ? ` a ${shortDay(p.end)}` : ''}</strong> ({p.days} dia{p.days > 1 ? 's' : ''}) — {p.level === 'high' ? 'risco alto' : 'atenção'}, pico de ACWR {fmt(p.peakAcwr, 2)} em {shortDay(p.peakDay)}.
+                  <strong>{shortDay(p.start)}{p.days > 1 ? ` a ${shortDay(p.end)}` : ''}</strong> ({p.days} dia{p.days > 1 ? 's' : ''}) — {p.level === 'high' ? 'subindo muito rápido' : 'subindo rápido'}, pico de ACWR {fmt(p.peakAcwr, 2)} em {shortDay(p.peakDay)}.
                 </li>
               ))}
             </ul>
           )}
-          {load.weeklyJumps.length > 0 && <p className="small muted" style={{ marginTop: 8 }}>Saltos de carga semanal acima de 30%: {load.weeklyJumps.map((w) => `semana de ${shortDay(w.weekStart)} (+${w.pct}%)`).join(', ')}.</p>}
+          {load.weeklyJumps.length > 0 && <p className="small muted" style={{ marginTop: 8 }}>Semanas com carga mais de 30% acima da anterior: {load.weeklyJumps.map((w) => `${shortDay(w.weekStart)} (+${w.pct}%)`).join(', ')}.</p>}
         </div>
+        <p className="tiny" style={{ marginTop: 10 }}>Meta-análises recentes mostram associação pequena e inconsistente entre ACWR e lesão: use como contexto da progressão, junto com sono, VFC e dores — não como previsão de lesão.</p>
       </Card>
 
-      <Card title="Distribuição por zonas de corrida" subtitle="Tempo em cada zona de FC">
+      <Card title="Distribuição por zonas de corrida" subtitle="Tempo em cada zona de FC (% da FCmáx)"
+        right={zones.distribution !== 'indefinida' ? <Pill level={zones.distribution === 'polarizada' || zones.distribution === 'piramidal' ? 'good' : 'warn'}>{`Distribuição ${zones.distribution}`}</Pill> : undefined}>
         <h3 className="small muted" style={{ margin: '0 0 4px' }}>Por mês</h3>
         {zones.monthly.map((r) => <ZoneBar key={r.label} row={r} />)}
         <hr style={{ border: 0, borderTop: '1px solid var(--border)', margin: '10px 0' }} />
         <ZoneBar row={zones.last30} />
         <ZoneBar row={zones.easy} />
         <ZoneBar row={zones.long} />
-        <ZoneBar row={zones.target} />
+        {zones.targets.map((t) => <ZoneBar key={t.label} row={t} />)}
         <Legend items={ZONES.map((_z, i) => ({ color: ZONE_COLORS[i], label: ZONE_NAMES[i] }))} />
         <ul className="list" style={{ marginTop: 12 }}>{zones.insights.map((t) => <li key={t}>{t}</li>)}</ul>
       </Card>
