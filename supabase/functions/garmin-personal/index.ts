@@ -22,7 +22,7 @@ function corsFor(req: Request) {
   const origin = req.headers.get('Origin') ?? '';
   return {
     'Access-Control-Allow-Origin': ORIGINS.includes(origin) ? origin : ORIGINS[0],
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-region',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     Vary: 'Origin',
   };
@@ -36,6 +36,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const today = () => new Date().toISOString().slice(0, 10);
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
+// A Garmin responde 500 ao endpoint de token quando o pedido sai de regiões que não sejam us-east-1
+// (testado em 05/12/2026: sa-east-1, us-east-2, us-west-1, ca-central-1 e eu-west-1 falham).
+// O app e o pg_cron chamam esta função com x-region: us-east-1; aqui só registramos a região em caso de falha.
+const REGION = Deno.env.get('SB_REGION') ?? 'desconhecida';
+
 async function getToken(apiKey: string): Promise<string> {
   // O endpoint devolve o JWT em texto puro (ver cliente oficial garmin/connect-personal-api-python).
   // a Garmin às vezes responde 5xx no token: até 3 tentativas com pausa crescente
@@ -48,7 +53,7 @@ async function getToken(apiKey: string): Promise<string> {
   const text = await res.text();
   if (res.status === 401 || res.status === 403 || res.status === 400) throw new GarminError('invalid_key', `token ${res.status}`);
   if (res.status === 429) throw new GarminError('rate_limited', 'token 429');
-  if (!res.ok) throw new GarminError('garmin_unavailable', `token ${res.status}`);
+  if (!res.ok) throw new GarminError('garmin_unavailable', `token ${res.status} (região ${REGION})`);
   const token = parseTokenResponse(text);
   // nunca registrar o corpo: ele é o próprio token
   if (!token) throw new GarminError('garmin_unavailable', `token formato inesperado (ct=${res.headers.get('content-type')}, len=${text.length})`);

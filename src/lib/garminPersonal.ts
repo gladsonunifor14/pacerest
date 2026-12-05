@@ -1,4 +1,5 @@
 // Cliente da Edge Function garmin-personal (Garmin Connect Personal API).
+import { FunctionRegion } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 
 export interface GarminPersonalConnection {
@@ -24,7 +25,10 @@ export const garminErrorMessage = (code: string | null | undefined) => ERRORS[co
 
 async function call<T>(body: Record<string, unknown>): Promise<T> {
   if (!supabase) throw new Error('internal');
-  const { data, error } = await supabase.functions.invoke<T>('garmin-personal', { body });
+  // A Garmin só emite o token da Personal API para pedidos vindos de us-east-1 (as outras regiões
+  // da Supabase recebem HTTP 500 com chave válida; testado em 05/12/2026). Por isso a função é
+  // sempre executada na Virgínia, mesmo com o usuário no Brasil.
+  const { data, error } = await supabase.functions.invoke<T>('garmin-personal', { body, region: FunctionRegion.UsEast1 });
   if (error) {
     let code = 'internal';
     try { code = (await (error as { context?: Response }).context?.json())?.error ?? code; } catch { /* corpo não-JSON */ }
