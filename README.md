@@ -16,8 +16,6 @@ Stack: **Vite + React + TypeScript**, **Recharts**, **Supabase** (Auth OTP, Post
 | **Recovery** | Sono, VFC com faixa normal, FC de repouso, SpO2, respiração, estresse e Body Battery versus a sua linha de base de 60 dias; índice de recuperação × carga e veredito do descanso |
 | **Perfil** | Conta, FC máx., tema claro/escuro/automático, Garmin Connect, relatório semanal, Termos e Privacidade (LGPD), sair, excluir conta |
 
-**Onboarding guiado** (`/boas-vindas`, ~3 min, aberto no primeiro acesso): boas-vindas → conectar o relógio (Garmin Personal API ou importação de arquivos) → ajuste rápido (FC máx. e relatório semanal) → *seu primeiro resultado* (recuperação de hoje, potencial nos 10 km, carga e o que fazer agora). Cada métrica tem um botão (i) com o que é, como calculamos e como ler; na primeira visita a cada tela a explicação abre sozinha, uma de cada vez (glossário em `src/lib/metrics-info.ts`; progresso em `profiles.onboarding_completed_at` / `seen_tips`). O Início mostra uma lista de *primeiros passos*, e o Perfil permite refazer o tour.
-
 Toda a análise está em `src/lib/analytics/` (funções puras, testadas em `src/lib/__tests__`). Sem login, o app abre em **modo demonstração** com dados sintéticos.
 
 ## Como os cálculos funcionam
