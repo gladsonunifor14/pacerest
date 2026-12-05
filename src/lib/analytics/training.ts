@@ -59,21 +59,38 @@ export function classifyRuns(runs: Activity[], maxHr: number): RunClassification
   return { easy, long, longThresholdKm };
 }
 
+export type DistributionType = 'polarizada' | 'piramidal' | 'limiar' | 'pouco leve' | 'indefinida';
+
 export interface ZoneAnalysis {
   monthly: ZoneRow[];
   last30: ZoneRow;
   easy: ZoneRow;
   long: ZoneRow;
-  target: ZoneRow;
-  lowPct30: number; // Z1+Z2
-  greyPct30: number; // Z3
-  highPct30: number; // Z4+Z5
+  /** referências: polarizada e piramidal (ambas com ~80% abaixo do 1º limiar) */
+  targets: ZoneRow[];
+  distribution: DistributionType;
+  // modelo de 3 zonas (Seiler) aproximado pela FCmáx: leve < ~80% (Z1–Z3), moderada 80–90% (Z4), intensa ≥ 90% (Z5)
+  lowPct30: number;
+  modPct30: number;
+  highPct30: number;
   insights: string[];
 }
 
 export const POLARIZED_TARGET: ZoneRow = {
-  label: 'Alvo polarizado', hint: '≈80% leve · ≈5% moderado · ≈15% intenso', minutes: 0, pct: [30, 50, 5, 10, 5], estimated: false,
+  label: 'Ref. polarizada', hint: '≈80% leve · ≈5% moderado · ≈15% intenso', minutes: 0, pct: [25, 40, 15, 5, 15], estimated: false,
 };
+export const PYRAMIDAL_TARGET: ZoneRow = {
+  label: 'Ref. piramidal', hint: '≈80% leve · ≈13% moderado · ≈7% intenso', minutes: 0, pct: [25, 40, 15, 13, 7], estimated: false,
+};
+
+/** Classifica a distribuição de intensidade (3 zonas) dos últimos 30 dias. */
+export function classifyDistribution(low: number, mod: number, high: number): DistributionType {
+  if (low + mod + high === 0) return 'indefinida';
+  if (low < 70) return mod >= high ? 'limiar' : 'pouco leve';
+  if (high > mod) return 'polarizada';
+  if (mod >= high) return 'piramidal';
+  return 'indefinida';
+}
 
 export function analyzeZones(activities: Activity[], maxHr: number, asOf: string): ZoneAnalysis {
   const runs = activities.filter((a) => isRun(a.sport));
@@ -91,23 +108,26 @@ export function analyzeZones(activities: Activity[], maxHr: number, asOf: string
   const easy = rowFrom('Treinos leves', cls.easy, maxHr, '90 dias');
   const long = rowFrom('Treinos longos', cls.long, maxHr, `≥ ${cls.longThresholdKm} km · 90 dias`);
 
-  const lowPct30 = last30.pct[0] + last30.pct[1];
-  const greyPct30 = last30.pct[2];
-  const highPct30 = last30.pct[3] + last30.pct[4];
+  const lowPct30 = last30.pct[0] + last30.pct[1] + last30.pct[2];
+  const modPct30 = last30.pct[3];
+  const highPct30 = last30.pct[4];
+  const distribution = last30.minutes ? classifyDistribution(lowPct30, modPct30, highPct30) : 'indefinida';
   const insights: string[] = [];
   if (last30.minutes === 0) insights.push('Sem corridas com FC nos últimos 30 dias.');
   else {
-    if (lowPct30 < 70) insights.push(`Apenas ${lowPct30}% do tempo em Z1–Z2 (alvo ≈80%). Desacelere os treinos leves para construir base aeróbia sem acumular fadiga.`);
-    else insights.push(`${lowPct30}% do tempo em Z1–Z2: boa base aeróbia.`);
-    if (greyPct30 > 15) insights.push(`${greyPct30}% em Z3 ("zona cinzenta"): intensidade alta demais para ser leve e baixa demais para gerar estímulo de VO2máx. Polarize: mais leve nos dias fáceis, mais forte nos intervalados.`);
-    if (highPct30 < 8) insights.push(`Só ${highPct30}% em Z4–Z5. Inclua 1 sessão intervalada por semana para estimular o VO2máx.`);
-    else if (highPct30 > 25) insights.push(`${highPct30}% em Z4–Z5 é muito estímulo intenso; risco de fadiga acumulada.`);
+    if (lowPct30 < 70) insights.push(`Apenas ${lowPct30}% do tempo abaixo de ~80% da FCmáx (alvo ≈80%). Desacelere os treinos leves para construir base aeróbia sem acumular fadiga.`);
+    else insights.push(`${lowPct30}% do tempo em intensidade leve (Z1–Z3, abaixo de ~80% da FCmáx): boa base aeróbia.`);
+    if (distribution === 'polarizada' || distribution === 'piramidal') {
+      insights.push(`Distribuição ${distribution}. Polarizada e piramidal geram ganhos parecidos de VO2máx e desempenho; a piramidal tende a funcionar bem para amadores e para maratona.`);
+    }
+    if (modPct30 + highPct30 < 8) insights.push(`Só ${modPct30 + highPct30}% em Z4–Z5. Inclua 1 sessão de qualidade por semana (limiar ou intervalado) para estimular o VO2máx.`);
+    else if (modPct30 + highPct30 > 30) insights.push(`${modPct30 + highPct30}% em Z4–Z5 é muito estímulo intenso; risco de fadiga acumulada.`);
   }
-  if (easy.minutes && easy.pct[0] + easy.pct[1] < 75) insights.push('Seus treinos "leves" estão fortes demais (menos de 75% em Z1–Z2).');
+  if (easy.minutes && easy.pct[0] + easy.pct[1] + easy.pct[2] < 80) insights.push('Seus treinos "leves" estão fortes demais (menos de 80% do tempo abaixo de ~80% da FCmáx).');
   if (cls.long.length === 0) insights.push(`Nenhum treino longo (≥ ${cls.longThresholdKm} km) em 90 dias.`);
   if (last30.estimated && last30.minutes) insights.push('Parte das zonas foi estimada a partir da FC média (sem tempo-em-zona no arquivo).');
 
-  return { monthly, last30, easy, long, target: POLARIZED_TARGET, lowPct30, greyPct30, highPct30, insights };
+  return { monthly, last30, easy, long, targets: [POLARIZED_TARGET, PYRAMIDAL_TARGET], distribution, lowPct30, modPct30, highPct30, insights };
 }
 
 // ─────────────── Efeito de treino ───────────────

@@ -34,6 +34,18 @@ export function predictRaceSeconds(vdot: number, meters: number): number {
   return ((lo + hi) / 2) * 60;
 }
 
+/**
+ * Correção de volume para meia e maratona. VDOT/Riegel tendem a ser otimistas em amadores com pouco
+ * volume (Vickers & Vertosick, 2016: metade recebeu previsão de maratona ≥ 10 min rápida demais).
+ * Heurística: até +8% na maratona (≤ 16 km/semana) caindo a 0% com ≥ 64 km/semana; metade disso na meia.
+ */
+export function volumeAdjustment(meters: number, weeklyKm: number | null): number {
+  if (weeklyKm == null || meters < 20000) return 0;
+  const f = Math.min(1, Math.max(0, (64 - weeklyKm) / 48));
+  return round4(f * (meters >= 40000 ? 0.08 : 0.04));
+}
+const round4 = (x: number) => Math.round(x * 1e4) / 1e4;
+
 export function formatDuration(seconds: number): string {
   const s = Math.round(Math.abs(seconds));
   const h = Math.floor(s / 3600);

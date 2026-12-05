@@ -16,7 +16,7 @@ export default function Races() {
   const { analysis, loading, isEmpty, asOf } = useData();
   if (loading) return <Skeleton h={300} />;
   if (isEmpty) return <><PageHead title="Provas" /><EmptyState /></>;
-  const { vo2, races } = analysis;
+  const { vo2, races, raceInfo } = analysis;
 
   return (
     <>
@@ -69,7 +69,12 @@ export default function Races() {
 
       <div className="section">
         <h2>Previsão de provas</h2>
-        <p className="tiny" style={{ margin: '-6px 0 10px' }}>Baseado no VDOT de Jack Daniels a partir do VO2máx. Evolução comparada a 30 dias atrás.</p>
+        <p className="tiny" style={{ margin: '-6px 0 10px' }}>
+          VDOT de Jack Daniels {raceInfo.effort
+            ? `combinando o VO2máx do relógio (${fmt(raceInfo.vo2)}) com seu melhor esforço forte dos últimos 90 dias (${fmt(raceInfo.effort.km)} km em ${formatDuration(raceInfo.effort.seconds)} em ${shortDay(raceInfo.effort.day)}, VDOT ${fmt(raceInfo.effort.vdot)})`
+            : `a partir do VO2máx do relógio${raceInfo.vo2 != null ? ` (${fmt(raceInfo.vo2)})` : ''}; registre treinos fortes (tempo run, provas) para calibrar com seu desempenho real`}.
+          {raceInfo.weeklyKm != null ? ` Meia e maratona corrigidas pelo seu volume (${fmt(raceInfo.weeklyKm)} km/semana nas últimas 8 semanas).` : ''} Evolução comparada a 30 dias atrás.
+        </p>
         <div className="grid grid-3">
           {races.map((r) => {
             const improved = r.deltaS != null && r.deltaS < 0;
@@ -85,6 +90,7 @@ export default function Races() {
                 </div>
                 <div className="time">{r.now ? formatDuration(r.now) : '—'}</div>
                 <div className="pace">{r.now ? `${formatPace(r.now / (r.meters / 1000))} /km` : ''}{r.in30 ? ` · em 30 dias: ${formatDuration(r.in30)}` : ''}</div>
+                {r.lo != null && r.hi != null && <div className="tiny">Faixa provável: {formatDuration(r.lo)} – {formatDuration(r.hi)}{r.volumeAdjPct > 0 ? ` · +${fmt(r.volumeAdjPct)}% pelo volume` : ''}</div>}
                 <div className="chart sm" style={{ marginTop: 6 }}>
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={r.series} margin={{ top: 6, right: 4, bottom: 0, left: 4 }}>
