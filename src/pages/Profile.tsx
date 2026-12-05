@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, PageHead } from '../components/ui';
 import { useAuth } from '../lib/auth';
-import { useData } from '../lib/data';
+import { PROFILE_COLS, useData } from '../lib/data';
 import { supabase } from '../lib/supabase';
 import { useTheme } from '../lib/theme';
 import type { ThemePref } from '../lib/types';
@@ -24,7 +24,8 @@ const formatPhone = (p: string) => {
 export default function Profile() {
   const nav = useNavigate();
   const { session, demo, signOut } = useAuth();
-  const { profile, setProfile, analysis } = useData();
+  const { profile, setProfile, analysis, resetOnboarding, resetTips } = useData();
+  const [tipsMsg, setTipsMsg] = useState<string | null>(null);
   const { pref, setPref } = useTheme();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(profile?.full_name ?? '');
@@ -55,7 +56,7 @@ export default function Profile() {
     if (!e164) return setMsg({ ok: false, text: 'Celular inválido.' });
     if (hr != null && (!Number.isInteger(hr) || hr < 120 || hr > 230)) return setMsg({ ok: false, text: 'FC máxima deve estar entre 120 e 230 bpm.' });
     if (demo || !supabase || !profile) return setMsg({ ok: false, text: 'Indisponível no modo demonstração.' });
-    const { data, error } = await supabase.from('profiles').update({ full_name: name.trim(), phone_whatsapp: e164, max_hr: hr }).eq('id', profile.id).select('id,full_name,phone_whatsapp,theme,max_hr,created_at,report_email').single();
+    const { data, error } = await supabase.from('profiles').update({ full_name: name.trim(), phone_whatsapp: e164, max_hr: hr }).eq('id', profile.id).select(PROFILE_COLS).single();
     if (error) return setMsg({ ok: false, text: 'Não foi possível salvar.' });
     setProfile(data);
     setEditing(false);
@@ -118,6 +119,12 @@ export default function Profile() {
       <GarminPersonalCard demo={demo} />
 
       <WeeklyReportCard demo={demo} />
+
+      <Card title="Ajuda">
+        <div className="row"><button type="button" className="rowlink" onClick={async () => { await resetOnboarding(); nav('/boas-vindas'); }}><span>Refazer o tour de boas-vindas</span><span aria-hidden>›</span></button></div>
+        <div className="row"><button type="button" className="rowlink" onClick={async () => { await resetTips(); setTipsMsg('Pronto: as explicações voltam a aparecer uma a uma em cada tela.'); }}><span>Rever as explicações das métricas</span><span aria-hidden>›</span></button></div>
+        {tipsMsg && <p className="tiny" role="status" style={{ marginTop: 6 }}>{tipsMsg}</p>}
+      </Card>
 
       <Card title="Privacidade">
         <div className="row"><Link to="/termos"><span>Termos de Uso</span><span aria-hidden>›</span></Link></div>
