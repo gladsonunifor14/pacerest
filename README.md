@@ -38,15 +38,15 @@ As previsões e recomendações são estimativas estatísticas e educativas e n�
 
 ## Integração Garmin
 
-1. **Garmin Connect Personal API (ativa)** — integração pessoal do dono do app, sem aprovação da Garmin.
+1. **Garmin Connect Personal API (ativa)** — cada usuário conecta a própria chave pessoal, sem aprovação da Garmin.
    - Em Perfil → *Garmin Connect*, cole a chave criada em [Personal API Key](https://connect.garmin.com/app/settings/personalApiToken) (sem colchetes, começando em `GCDC_`).
    - A Edge Function `garmin-personal` valida a chave, guarda-a cifrada no **Supabase Vault** e importa 1 ano de atividades, resumo diário (FC de repouso, estresse, Body Battery, respiração, SpO2), sono, VFC e VO2máx. O detalhe de cada atividade traz o RPE registrado no relógio (~1 consulta/s, até 60 s por execução; o restante segue nas próximas).
    - `pg_cron` sincroniza todo dia às 06:17 (Brasília); há também "Sincronizar agora".
    - **A função precisa rodar em `us-east-1`.** A Garmin responde HTTP 500 no endpoint de token para chaves válidas vindas de outras regiões (sa-east-1, us-east-2, us-west-1, ca-central-1, eu-west-1 — testado em 05/12/2026). O app chama a função com `region: FunctionRegion.UsEast1` e o cron envia `x-region: us-east-1`.
    - A Personal API não fornece a carga de treino oficial da Garmin; por isso a carga é calculada por RPE × duração.
    - Atividades importadas antes por arquivo são substituídas pelas da API (sem duplicar).
-   - Pelos termos da Garmin, a Personal API é para os próprios dados: só contas em `garmin_personal_access` veem o recurso.
-     Para liberar outra conta: `insert into garmin_personal_access (user_id) select id from auth.users where email = '...';`
+   - Liberada para todos os usuários: cada pessoa conecta a própria chave da Garmin, com os próprios dados. Todo cadastro novo entra em `garmin_personal_access` automaticamente (trigger em `auth.users`).
+     Para bloquear uma conta: `delete from garmin_personal_access where user_id = '...';`
    - Endpoints e campos seguem a especificação OpenAPI oficial (Personal API 1.0.0, <https://developer.garmin.com/gc-developer-program/personal/swagger-docs/>).
 2. **Importação de arquivos** (`/importar`), para qualquer usuário:
    - CSV de atividades do Garmin Connect (PT ou EN);
