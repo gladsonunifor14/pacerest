@@ -4,7 +4,8 @@
 // 2. Tela de início: adicione um widget do Scriptable e escolha este script.
 //    Pequeno = prontidão · médio = prontidão + métricas · grande = painel do dia.
 // 3. Tela bloqueada: widget do Scriptable circular, retangular ou de linha.
-// 4. Provas: num widget pequeno, médio, retangular ou de linha, escreva provas no campo Parameter.
+// 4. Outras telas: num widget pequeno, médio, retangular ou de linha, escreva no campo Parameter
+//    provas (tempos previstos) ou carga (carga dos últimos 7 dias).
 // O código fica nas Chaves (Keychain) do iPhone, nunca neste arquivo.
 
 const API = 'https://pwasafhkurqlenbyrcmd.supabase.co/functions/v1/widget';
@@ -277,6 +278,53 @@ function racesInline(w, d) {
   w.addText(`10 km · ${clock(d.races.find((r) => r.key === '10k').seconds)}`);
 }
 
+const total7 = (d) => String(d.load7.reduce((s, x) => s + x.load, 0)).replace(/\B(?=(\d{3})+$)/g, '.');
+
+/** Situação da carga a partir do texto do servidor ("Carga subindo rápido" → "Subindo rápido"). */
+function loadStatus(d) {
+  const short = d.loadText.replace(/^Carga:? /, '');
+  const level = /subindo muito/.test(short) ? 'bad' : /subindo/.test(short) ? 'caution' : /estável/.test(short) ? 'good' : 'unknown';
+  return { text: short[0].toUpperCase() + short.slice(1), color: LEVEL[level] };
+}
+
+function loadInfo(col, d, at) {
+  text(col, Date.now() - at > 12 * 3600e3 ? 'Carga · sem conexão' : 'Carga em 7 dias', Font.semiboldSystemFont(13));
+  col.addSpacer(4);
+  text(col, total7(d), Font.boldSystemFont(34));
+  col.addSpacer(2);
+  const s = loadStatus(d);
+  text(col, s.text, Font.semiboldSystemFont(12), s.color);
+  if (d.longRunKm != null) {
+    col.addSpacer(10);
+    text(col, 'Próximo longão', Font.systemFont(12), SOFT);
+    col.addSpacer(1);
+    text(col, `até ${km(d.longRunKm)} km`, Font.boldSystemFont(14));
+  }
+}
+
+function loadMedium(w, d, at) {
+  const row = w.addStack();
+  row.centerAlignContent();
+  const left = row.addStack();
+  left.layoutVertically();
+  loadInfo(left, d, at);
+  row.addSpacer();
+  const width = Math.min(150, Device.screenSize().width - 235); // iPhones menores têm widget mais estreito
+  const b = row.addImage(bars(d, width, 118));
+  b.imageSize = new Size(width, 118);
+}
+
+function loadRectangular(w, d) {
+  const white = Color.white();
+  text(w, `Carga 7 dias · ${total7(d)}`, Font.boldSystemFont(15), white);
+  text(w, loadStatus(d).text, Font.systemFont(13), white);
+  if (longRun(d)) text(w, longRun(d), Font.systemFont(13), white);
+}
+
+function loadInline(w, d) {
+  w.addText(d.loadText); // sem o total: a linha da tela bloqueada é curta
+}
+
 function lockCircular(w, d) {
   w.addAccessoryWidgetBackground = true;
   const i = w.addImage(ring(d));
@@ -301,15 +349,19 @@ const MESSAGE = {
   races: ['Sem previsão', 'Falta VO2máx ou um treino forte recente.'],
 };
 
-const RACES_SCREENS = { small: racesSmall, medium: racesMedium, large: racesMedium, extraLarge: racesMedium, accessoryRectangular: racesRectangular, accessoryInline: racesInline };
+// Telas escolhidas pelo campo Parameter. Nos tamanhos que faltam, vale a tela padrão: o círculo da
+// tela bloqueada mostra a recuperação, e o painel grande já inclui a carga.
+const VIEWS = [
+  { match: /prova/i, page: 'provas', screens: { small: racesSmall, medium: racesMedium, large: racesMedium, extraLarge: racesMedium, accessoryRectangular: racesRectangular, accessoryInline: racesInline } },
+  { match: /carga/i, page: 'treino', screens: { small: loadInfo, medium: loadMedium, accessoryRectangular: loadRectangular, accessoryInline: loadInline } },
+];
 
 function build(family, r, param) {
-  // O círculo da tela bloqueada mostra sempre a recuperação: um tempo de prova não cabe nele.
-  const races = /prova/i.test(param ?? '') && family in RACES_SCREENS;
-  if (races && r.data && !r.data.races?.length) r = { error: 'races' };
+  const view = VIEWS.find((v) => v.match.test(param ?? '') && family in v.screens);
+  if (view?.page === 'provas' && r.data && !r.data.races?.length) r = { error: 'races' };
   const w = new ListWidget();
   const lock = family.startsWith('accessory');
-  w.url = APP + (races ? 'provas' : family === 'large' || family === 'extraLarge' ? 'inicio' : 'recovery');
+  w.url = APP + (view ? view.page : family === 'large' || family === 'extraLarge' ? 'inicio' : 'recovery');
   // O iOS decide o momento exato; pedimos nova leitura em 1 h (15 min se falhou).
   w.refreshAfterDate = new Date(Date.now() + (r.error || Date.now() - r.at > 60e3 ? 15 : 60) * 60e3);
   if (!lock) { w.backgroundColor = new Color('#151838'); w.setPadding(16, 18, 16, 18); }
@@ -326,7 +378,7 @@ function build(family, r, param) {
     return w;
   }
   const screens = { small, medium, large, extraLarge: large, accessoryCircular: lockCircular, accessoryRectangular: lockRectangular, accessoryInline: lockInline };
-  ((races ? RACES_SCREENS : screens)[family] ?? small)(w, r.data, r.at);
+  ((view?.screens ?? screens)[family] ?? small)(w, r.data, r.at);
   return w;
 }
 
@@ -365,6 +417,7 @@ async function main() {
   menu.addAction('Ver médio');
   menu.addAction('Ver grande');
   menu.addAction('Ver provas');
+  menu.addAction('Ver carga');
   menu.addAction('Trocar o código');
   menu.addCancelAction('Fechar');
   const pick = await menu.presentSheet();
@@ -372,7 +425,8 @@ async function main() {
   if (pick === 1) await build('medium', r).presentMedium();
   if (pick === 2) await build('large', r).presentLarge();
   if (pick === 3) await build('medium', r, 'provas').presentMedium();
-  if (pick === 4) await askCode();
+  if (pick === 4) await build('medium', r, 'carga').presentMedium();
+  if (pick === 5) await askCode();
 }
 
 await main();

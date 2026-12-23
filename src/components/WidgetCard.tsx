@@ -49,7 +49,7 @@ export default function WidgetCard({ demo }: { demo: boolean }) {
         <li>Copie o script, abra o Scriptable, toque em <strong>+</strong> e cole. Dê o nome PaceRest.</li>
         <li>Gere e copie o código. No Scriptable, toque em <strong>▶</strong> e cole quando ele pedir.</li>
         <li>Adicione um widget do Scriptable à tela de início ou bloqueada. Toque nele em modo de edição e escolha o script PaceRest.</li>
-        <li>Para ver os tempos de prova, escreva <strong>provas</strong> no campo <em>Parameter</em> do widget (melhor no tamanho médio).</li>
+        <li>Para outras telas, escreva <strong>provas</strong> ou <strong>carga</strong> no campo <em>Parameter</em> do widget (melhor no tamanho médio).</li>
       </ol>
       {code && (
         <div className="field">
