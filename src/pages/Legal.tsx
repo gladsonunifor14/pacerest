@@ -1,7 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { Brand } from '../components/ui';
 
-const UPDATED = '01/12/2026';
+const UPDATED = '23/12/2026';
 
 function LegalShell({ title, children }: { title: string; children: React.ReactNode }) {
   const nav = useNavigate();
@@ -62,6 +62,8 @@ export function PrivacyContent() {
       <p>Para gerar as análises, o app processa as atividades e métricas que <em>você</em> importa ou autoriza via integração Garmin (ex.: distância, ritmo, frequência cardíaca, VO2máx, VFC, sono, SpO2, respiração, estresse, Body Battery). Por serem dados referentes à saúde (dados sensíveis, art. 11 da LGPD), eles são tratados com base no seu consentimento, apenas para gerar as suas análises, e nunca são vendidos, compartilhados para publicidade ou exibidos a outras pessoas.</p>
       <h2>2.1 Relatório semanal (opcional)</h2>
       <p>Se você ativar em Perfil → Relatório semanal, enviamos toda segunda-feira um resumo da sua semana (treinos, carga, sono, VFC, FC de repouso, VO2máx e recomendações) para o seu e-mail. O envio é desligado por padrão e pode ser desativado a qualquer momento no mesmo lugar.</p>
+      <h2>2.2 Widget do iPhone (opcional)</h2>
+      <p>Se você gerar um código em Perfil → Widget do iPhone, o aplicativo Scriptable, instalado por você, passa a ler o resumo do dia (recuperação, VFC, FC de repouso, sono e carga) e guarda a última leitura no seu aparelho. O código só permite leitura, fica guardado de forma irreversível (hash) nos nossos servidores e pode ser cancelado no mesmo lugar. Na tela bloqueada, esses dados podem ficar visíveis a quem estiver com o aparelho.</p>
       <h2>3. Finalidade e base legal</h2>
       <ul>
         <li>Execução do serviço que você contratou (art. 7º, V) — criar e manter sua conta.</li>
