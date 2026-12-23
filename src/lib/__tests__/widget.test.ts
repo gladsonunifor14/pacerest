@@ -15,13 +15,15 @@ describe('resumo do widget', () => {
     expect(s.load7).toHaveLength(7);
     expect(s.load7[6].day).toBe(asOf);
     expect(s.load7.map((x) => x.load)).toEqual(a.load.series.slice(-7).map((p) => p.load));
+    expect(s.races.map((r) => [r.key, r.seconds, r.deltaS])).toEqual(a.races.map((r) => [r.key, r.now, r.deltaS]));
+    expect(s.races).toHaveLength(5);
     expect(s.index).toBeGreaterThanOrEqual(0);
     expect(s.index).toBeLessThanOrEqual(100);
   });
 
   it('sem dados devolve vazio, sem inventar valores', () => {
     const s = widgetSummary({ activities: [], daily: [], maxHr: null }, asOf);
-    expect(s).toMatchObject({ index: null, hrv: null, rhr: null, sleepMin: null, longRunKm: null, verdict: { level: 'unknown' } });
+    expect(s).toMatchObject({ index: null, hrv: null, rhr: null, sleepMin: null, longRunKm: null, races: [], verdict: { level: 'unknown' } });
     expect(s.load7.every((x) => x.load === 0)).toBe(true);
   });
 

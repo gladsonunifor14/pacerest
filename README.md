@@ -68,6 +68,7 @@ As previsões e recomendações são estimativas estatísticas e educativas e n�
 O iOS não permite que PWAs criem widgets; por isso usamos o app gratuito [Scriptable](https://scriptable.app). A pessoa copia o script (`public/widget/pacerest.js`) e gera um código em Perfil → *Widget do iPhone*.
 
 - Tela de início: pequeno (prontidão), médio (prontidão + métricas) e grande (painel do dia). Tela bloqueada: circular, retangular e linha.
+- Provas: com `provas` no campo *Parameter* do widget, os tamanhos pequeno, médio, retangular e linha mostram os tempos previstos (10 km em destaque) e a evolução em 30 dias.
 - A Edge Function `widget` devolve só o resumo do dia (`src/lib/widget/summary.ts`), com o mesmo motor de análise do app. **Reimplante-a sempre que os cálculos mudarem.**
 - O código (`prw_…`) é de leitura, um por usuário e cancelável. O banco guarda só o SHA-256 (`widget_tokens`); no iPhone ele fica no Keychain.
 

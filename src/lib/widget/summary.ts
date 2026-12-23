@@ -1,6 +1,7 @@
 // Resumo do dia para o widget do iPhone — função pura, usada pela Edge Function `widget`.
 // Usa o mesmo motor de análise do app, para o widget nunca mostrar um número diferente.
 import { analyze } from '../analytics/index.ts';
+import type { RaceKey } from '../analytics/race.ts';
 import { addDays } from '../analytics/util.ts';
 import type { Dataset } from '../types.ts';
 
@@ -23,6 +24,8 @@ export interface WidgetSummary {
   load7: { day: string; load: number }[];
   loadText: string;
   longRunKm: number | null;
+  /** tempos previstos hoje, em segundos; deltaS negativo = mais rápido que há 30 dias */
+  races: { key: RaceKey; meters: number; seconds: number; deltaS: number | null }[];
 }
 
 const VERDICT = { good: 'Bem recuperado', caution: 'No limite', bad: 'Descanse hoje', unknown: 'Sem dados' } as const;
@@ -61,5 +64,6 @@ export function widgetSummary(ds: Dataset, asOf: string): WidgetSummary {
     load7: Array.from({ length: 7 }, (_, i) => addDays(asOf, i - 6)).map((day) => ({ day, load: Math.round(loads.get(day) ?? 0) })),
     loadText: LOAD[a.load.current?.risk ?? 'unknown'],
     longRunKm: a.load.longRun?.capKm ?? null,
+    races: a.races.flatMap((r) => (r.now == null ? [] : [{ key: r.key, meters: r.meters, seconds: r.now, deltaS: r.deltaS }])),
   };
 }
