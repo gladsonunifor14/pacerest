@@ -9,6 +9,7 @@ import type { ThemePref } from '../lib/types';
 import { normalizePhone } from './Auth';
 import GarminPersonalCard from '../components/GarminPersonalCard';
 import WeeklyReportCard from '../components/WeeklyReportCard';
+import WidgetCard from '../components/WidgetCard';
 
 const THEMES: { v: ThemePref; label: string }[] = [
   { v: 'light', label: 'Claro' },
@@ -118,6 +119,8 @@ export default function Profile() {
       <GarminPersonalCard demo={demo} />
 
       <WeeklyReportCard demo={demo} />
+
+      <WidgetCard demo={demo} />
 
       <Card title="Privacidade">
         <div className="row"><Link to="/termos"><span>Termos de Uso</span><span aria-hidden>›</span></Link></div>

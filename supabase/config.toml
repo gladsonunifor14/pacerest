@@ -39,3 +39,7 @@ verify_jwt = false
 
 [functions.weekly-report]
 verify_jwt = false
+
+# Autentica internamente (JWT do usuário no app; código de acesso no widget do iPhone)
+[functions.widget]
+verify_jwt = false

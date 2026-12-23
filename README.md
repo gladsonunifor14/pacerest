@@ -63,6 +63,14 @@ As previsões e recomendações são estimativas estatísticas e educativas e n�
 - Envio idempotente por usuário/semana (`weekly_reports`). WhatsApp fica preparado (versão em texto) aguardando provedor.
 - Como a função importa `src/lib/analytics`, **reimplante `weekly-report` sempre que os cálculos mudarem**.
 
+## Widget do iPhone (Scriptable)
+
+O iOS não permite que PWAs criem widgets; por isso usamos o app gratuito [Scriptable](https://scriptable.app). A pessoa copia o script (`public/widget/pacerest.js`) e gera um código em Perfil → *Widget do iPhone*.
+
+- Tela de início: pequeno (prontidão), médio (prontidão + métricas) e grande (painel do dia). Tela bloqueada: circular, retangular e linha.
+- A Edge Function `widget` devolve só o resumo do dia (`src/lib/widget/summary.ts`), com o mesmo motor de análise do app. **Reimplante-a sempre que os cálculos mudarem.**
+- O código (`prw_…`) é de leitura, um por usuário e cancelável. O banco guarda só o SHA-256 (`widget_tokens`); no iPhone ele fica no Keychain.
+
 ## Configuração
 
 ```bash
@@ -81,6 +89,7 @@ supabase link --project-ref <ref>
 supabase db push                                           # aplica supabase/migrations
 supabase functions deploy garmin-personal --no-verify-jwt  # autentica JWT/cron internamente
 supabase functions deploy weekly-report --no-verify-jwt
+supabase functions deploy widget --no-verify-jwt
 ```
 
 Segredos das Edge Functions: `RESEND_API_KEY` (envio do relatório). Os segredos do cron (`garmin_cron_secret`, `report_cron_secret`) e as chaves da Garmin ficam no Vault, criados pelas migrações/app.
@@ -119,7 +128,7 @@ src/
   lib/import/       importadores CSV/JSON
 supabase/
   migrations/       schema, RLS, Vault, pg_cron
-  functions/        garmin-personal, weekly-report (+ esboços garmin-auth/garmin-webhook)
+  functions/        garmin-personal, weekly-report, widget (+ esboços garmin-auth/garmin-webhook)
   templates/        e-mails de login
 ```
 
