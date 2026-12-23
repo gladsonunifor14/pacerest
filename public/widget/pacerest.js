@@ -4,6 +4,7 @@
 // 2. Tela de início: adicione um widget do Scriptable e escolha este script.
 //    Pequeno = prontidão · médio = prontidão + métricas · grande = painel do dia.
 // 3. Tela bloqueada: widget do Scriptable circular, retangular ou de linha.
+// 4. Provas: num widget pequeno, médio, retangular ou de linha, escreva provas no campo Parameter.
 // O código fica nas Chaves (Keychain) do iPhone, nunca neste arquivo.
 
 const API = 'https://pwasafhkurqlenbyrcmd.supabase.co/functions/v1/widget';
@@ -210,6 +211,72 @@ function large(w, d, at) {
   if (d.longRunKm != null) { w.addSpacer(2); text(w, d.loadText, Font.systemFont(12), SOFT); }
 }
 
+const clock = (s) => {
+  const h = Math.floor(s / 3600);
+  const mm = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(mm).padStart(2, '0')}:${ss}` : `${mm}:${ss}`;
+};
+const pace = (r) => `${clock(Math.round(r.seconds / (r.meters / 1000)))} /km`;
+const RACE = { '5k': '5 km', '10k': '10 km', '15k': '15 km', half: 'Meia', full: 'Maratona' };
+
+/** Evolução em 30 dias; null quando não há com o que comparar. */
+function trend(r) {
+  if (r.deltaS == null) return null;
+  if (r.deltaS === 0) return { text: 'Igual há 30 dias', short: 'Igual há 30 dias', color: SOFT };
+  const s = Math.abs(r.deltaS);
+  const diff = s < 60 ? `${s} s` : `${clock(s)} min`;
+  const faster = r.deltaS < 0;
+  return { text: `${diff} mais ${faster ? 'rápido' : 'lento'} em 30 dias`, short: `${faster ? '−' : '+'}${diff} em 30 dias`, color: faster ? LEVEL.good : LEVEL.caution };
+}
+
+function main10k(col, r, at, size, short) {
+  text(col, Date.now() - at > 12 * 3600e3 ? '10 km · sem conexão' : '10 km hoje', Font.semiboldSystemFont(13));
+  col.addSpacer(4);
+  text(col, clock(r.seconds), Font.boldSystemFont(size), TODAY);
+  col.addSpacer(2);
+  text(col, pace(r), Font.systemFont(12), SOFT);
+  const t = trend(r);
+  if (t) { col.addSpacer(8); text(col, short ? t.short : t.text, Font.semiboldSystemFont(12), t.color); }
+}
+
+function racesSmall(w, d, at) {
+  const r = d.races.find((x) => x.key === '10k');
+  main10k(w, r, at, r.seconds < 3600 ? 36 : 29, true);
+}
+
+function racesMedium(w, d, at) {
+  const row = w.addStack();
+  row.centerAlignContent();
+  const left = row.addStack();
+  left.layoutVertically();
+  main10k(left, d.races.find((r) => r.key === '10k'), at, 38, false);
+  row.addSpacer();
+  const right = row.addStack();
+  right.layoutVertically();
+  d.races.filter((r) => r.key !== '10k').forEach((r, i) => {
+    if (i) right.addSpacer(9);
+    const line = right.addStack();
+    line.size = new Size(118, 18);
+    line.centerAlignContent();
+    text(line, RACE[r.key], Font.systemFont(12), SOFT);
+    line.addSpacer();
+    text(line, clock(r.seconds), Font.boldSystemFont(14));
+  });
+}
+
+function racesRectangular(w, d) {
+  const white = Color.white();
+  const by = (k) => d.races.find((r) => r.key === k);
+  text(w, `10 km · ${clock(by('10k').seconds)}`, Font.boldSystemFont(15), white);
+  text(w, `5 km ${clock(by('5k').seconds)}`, Font.systemFont(13), white);
+  text(w, `Meia ${clock(by('half').seconds)}`, Font.systemFont(13), white);
+}
+
+function racesInline(w, d) {
+  w.addText(`10 km · ${clock(d.races.find((r) => r.key === '10k').seconds)}`);
+}
+
 function lockCircular(w, d) {
   w.addAccessoryWidgetBackground = true;
   const i = w.addImage(ring(d));
@@ -231,12 +298,18 @@ const MESSAGE = {
   setup: ['Falta o código', 'Abra o script no Scriptable.'],
   code: ['Código inválido', 'Gere outro no PaceRest e abra o script.'],
   network: ['Sem conexão', 'Tentamos de novo em breve.'],
+  races: ['Sem previsão', 'Falta VO2máx ou um treino forte recente.'],
 };
 
-function build(family, r) {
+const RACES_SCREENS = { small: racesSmall, medium: racesMedium, large: racesMedium, extraLarge: racesMedium, accessoryRectangular: racesRectangular, accessoryInline: racesInline };
+
+function build(family, r, param) {
+  // O círculo da tela bloqueada mostra sempre a recuperação: um tempo de prova não cabe nele.
+  const races = /prova/i.test(param ?? '') && family in RACES_SCREENS;
+  if (races && r.data && !r.data.races?.length) r = { error: 'races' };
   const w = new ListWidget();
   const lock = family.startsWith('accessory');
-  w.url = APP + (family === 'large' || family === 'extraLarge' ? 'inicio' : 'recovery');
+  w.url = APP + (races ? 'provas' : family === 'large' || family === 'extraLarge' ? 'inicio' : 'recovery');
   // O iOS decide o momento exato; pedimos nova leitura em 1 h (15 min se falhou).
   w.refreshAfterDate = new Date(Date.now() + (r.error || Date.now() - r.at > 60e3 ? 15 : 60) * 60e3);
   if (!lock) { w.backgroundColor = new Color('#151838'); w.setPadding(16, 18, 16, 18); }
@@ -253,7 +326,7 @@ function build(family, r) {
     return w;
   }
   const screens = { small, medium, large, extraLarge: large, accessoryCircular: lockCircular, accessoryRectangular: lockRectangular, accessoryInline: lockInline };
-  (screens[family] ?? small)(w, r.data, r.at);
+  ((races ? RACES_SCREENS : screens)[family] ?? small)(w, r.data, r.at);
   return w;
 }
 
@@ -275,7 +348,7 @@ async function askCode() {
 
 async function main() {
   if (config.runsInWidget || config.runsInAccessoryWidget) {
-    Script.setWidget(build(config.widgetFamily ?? 'small', await load()));
+    Script.setWidget(build(config.widgetFamily ?? 'small', await load(), args.widgetParameter));
     return;
   }
   if (!Keychain.contains(KEY) && !(await askCode())) return;
@@ -291,13 +364,15 @@ async function main() {
   menu.addAction('Ver pequeno');
   menu.addAction('Ver médio');
   menu.addAction('Ver grande');
+  menu.addAction('Ver provas');
   menu.addAction('Trocar o código');
   menu.addCancelAction('Fechar');
   const pick = await menu.presentSheet();
   if (pick === 0) await build('small', r).presentSmall();
   if (pick === 1) await build('medium', r).presentMedium();
   if (pick === 2) await build('large', r).presentLarge();
-  if (pick === 3) await askCode();
+  if (pick === 3) await build('medium', r, 'provas').presentMedium();
+  if (pick === 4) await askCode();
 }
 
 await main();
